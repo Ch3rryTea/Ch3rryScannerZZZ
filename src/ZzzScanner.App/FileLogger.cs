@@ -11,7 +11,18 @@ public sealed class FileLogger
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(logDirectory);
         _logDirectory = logDirectory;
-        Directory.CreateDirectory(_logDirectory);
+        try
+        {
+            Directory.CreateDirectory(_logDirectory);
+        }
+        catch (IOException)
+        {
+            // Log directory could not be created; writes will degrade gracefully.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Log directory is not writable; writes will degrade gracefully.
+        }
     }
 
     public event Action<string>? MessageLogged;
@@ -35,7 +46,19 @@ public sealed class FileLogger
 
         lock (_sync)
         {
-            File.AppendAllText(logFile, formatted + Environment.NewLine);
+            try
+            {
+                Directory.CreateDirectory(_logDirectory);
+                File.AppendAllText(logFile, formatted + Environment.NewLine);
+            }
+            catch (IOException)
+            {
+                // Ignore transient lock or I/O failures so logging never crashes callers.
+            }
+            catch (UnauthorizedAccessException)
+            {
+                // Ignore unwritable log directory errors so logging never crashes callers.
+            }
         }
 
         MessageLogged?.Invoke(formatted);

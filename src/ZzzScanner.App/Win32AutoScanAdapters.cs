@@ -1,5 +1,6 @@
 using System.Drawing.Imaging;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using ZzzScanner.Core;
 using ZzzScanner.Platform.Windows;
 using ZzzScanner.Vision;
@@ -60,10 +61,17 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
 
     public void MoveCursor(GridPoint point) => Win32InputController.MoveCursor(point.X, point.Y);
 
-    public void LeftClick(GridPoint point) => Win32InputController.LeftClickAt(point.X, point.Y);
+    public void LeftClick(GridPoint point)
+    {
+        EnsureGameFocusedForInput();
+        Win32InputController.LeftClickAt(point.X, point.Y);
+    }
 
-    public void ScrollVertical(GridPoint point, int notches) =>
+    public void ScrollVertical(GridPoint point, int notches)
+    {
+        EnsureGameFocusedForInput();
         Win32InputController.ScrollVerticalAt(point.X, point.Y, notches);
+    }
 
     public IReadOnlyList<IReadOnlyList<GridPoint>> CaptureAndDetectGrid(GridRect gridArea)
     {
@@ -127,6 +135,34 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
         catch (IOException ex)
         {
             _logger.Error($"Failed to save failed OCR image: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.Error($"Access denied saving failed OCR image: {ex.Message}");
+        }
+        catch (ExternalException ex)
+        {
+            _logger.Error($"GDI+ error saving failed OCR image: {ex.Message}");
+        }
+    }
+
+    private void EnsureGameFocusedForInput()
+    {
+        if (!_windowTracker.Enabled)
+        {
+            return;
+        }
+
+        if (!_windowTracker.IsGameWindowValid())
+        {
+            throw new InvalidOperationException(
+                "Zenless Zone Zero window was closed during auto-scan. Auto-scan stopped to avoid clicking other windows.");
+        }
+
+        if (_windowTracker.IsGameFocused() != true)
+        {
+            throw new InvalidOperationException(
+                "Zenless Zone Zero lost focus during auto-scan. Auto-scan stopped to avoid clicking other windows.");
         }
     }
 }

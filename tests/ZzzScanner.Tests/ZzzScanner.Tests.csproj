@@ -24,6 +24,7 @@
     <ProjectReference Include="..\..\src\ZzzScanner.Core\ZzzScanner.Core.csproj" />
     <ProjectReference Include="..\..\src\ZzzScanner.Vision\ZzzScanner.Vision.csproj" />
     <ProjectReference Include="..\..\src\ZzzScanner.Platform.Windows\ZzzScanner.Platform.Windows.csproj" />
+    <ProjectReference Include="..\..\src\ZzzScanner.App\ZzzScanner.App.csproj" />
   </ItemGroup>
 
   <ItemGroup>
