@@ -35,11 +35,13 @@ internal static class Program
             var settingsStore = new SettingsStore(settingsPath);
             SettingsLoadResult settingsResult = settingsStore.Load();
 
+            string appVersion = GetAppVersion();
+
             using var httpClient = new HttpClient
             {
                 Timeout = TimeSpan.FromSeconds(10),
             };
-            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Ch3rryScanner/1.0");
+            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"Ch3rryScanner/{appVersion}");
             var updateChecker = new GitHubUpdateChecker(httpClient);
 
             using var ocr = new TesseractDiscOcr(tessdataDir, catalog);
@@ -48,8 +50,6 @@ internal static class Program
             {
                 Enabled = settingsResult.Settings.ProcessHandleInteractions,
             };
-
-            string appVersion = GetAppVersion();
 
             using var mainForm = new MainForm(
                 catalog,
