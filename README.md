@@ -13,7 +13,7 @@
 
 - **4-Pass Tesseract OCR Pipeline** — Local `LockBits` preprocessing, fuzzy catalog matching, and strict disc validation for Drive Disc sets, slots, levels, rarities, main stats, and substats (including `+N` roll counts).
 - **Guided Auto-Scan Workflow** — **Prepare Auto Scan** captures the game window, previews the cropped disc card, and verifies OCR without adding the test disc; once verified, status turns green (**`Auto-Scan: Ready`**) and unlocks **Start Auto Scan**.
-- **Live Controls & Completion Alert** — Pause or resume anytime with **Pause (Esc)** (also auto-pauses when the scanner regains focus), abort immediately with **Stop Now**, and get an audio chime + foreground summary dialog when scanning finishes.
+- **Live Controls & Completion Alert** — Pause anytime with **Pause (Esc)** (also auto-pauses when the scanner regains focus; releases **Esc** while paused until you click **Resume**), abort immediately with **Stop Now**, and get an audio chime + foreground summary dialog when scanning finishes.
 - **Manual Single-Disc Capture** — Use **Add Disc** whenever you only want to scan and store the currently selected Drive Disc.
 - **Direct ZOD JSON Export** — Exports all stored discs directly to `Scan_Results/export*.ZOD.json` for import into Zenless Optimizer.
 - **Auto-Focus ZZZ Window** — Tracks and focuses the `ZenlessZoneZero` window automatically (supports windowed mode and multi-monitor setups), with a toggle to fall back to manual primary-screen capture.
@@ -25,7 +25,7 @@
 1. **Run as Administrator** — Launch `Ch3rryScanner.exe` with elevated privileges (required for game window capture, the global `Esc` pause hotkey, and simulated mouse input).
 2. **Open Disc Storage in ZZZ** — Launch **Zenless Zone Zero**, open **Storage → Drive Discs**, and scroll to the very top of your disc list.
 3. **Prepare Auto Scan** — Click **Prepare Auto Scan** and verify the cropped card preview, parsed log output, and green **`Auto-Scan: Ready`** status. *(This calibration read is not added to your stored disc list.)*
-4. **Start Auto Scan** — Click **Start Auto Scan** to scan and scroll through your discs automatically. Press **Esc** (or click **Pause (Esc)**) to pause/resume, or click **Stop Now** to stop immediately.
+4. **Start Auto Scan** — Click **Start Auto Scan** to scan and scroll through your discs automatically. Press **Esc** (or click **Pause (Esc)**) to pause, click **Resume** to continue, or click **Stop Now** to stop immediately.
 5. **Or Add Discs Manually** — Instead of auto-scanning, you can click **Add Disc** to capture and store individual Drive Discs one at a time.
 6. **Export ZOD JSON** — Click **Export ZOD JSON** to write your scanned discs to `Scan_Results/` and import the resulting `.ZOD.json` file into **Zenless Optimizer**.
 
