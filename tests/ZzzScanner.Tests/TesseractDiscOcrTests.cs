@@ -370,6 +370,57 @@ public sealed class TesseractDiscOcrTests
         Assert.Throws<OperationCanceledException>(() => pipeline.ScanDiscCard(bitmap, cancellationToken: cts.Token));
     }
 
+    [Fact]
+    public void ScanDiscCard_InvalidDimensions_ReturnsFailureWithoutRunningOcr()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+        using var tiny = new Bitmap(20, 20, PixelFormat.Format32bppArgb);
+
+        DiscScanResult result = pipeline.ScanDiscCard(tiny);
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(result.Disc);
+        Assert.Null(result.UsedPass);
+        Assert.Single(result.Diagnostics);
+    }
+
+    [Fact]
+    public void ScanDiscCard_BlankValidSizeCard_ExhaustsAllFourPassesAndReportsFourDiagnostics()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+        using var blank = new Bitmap(300, 500, PixelFormat.Format32bppArgb);
+
+        DiscScanResult result = pipeline.ScanDiscCard(blank);
+
+        Assert.False(result.IsSuccess);
+        Assert.Null(result.UsedPass);
+        Assert.Equal(4, result.Diagnostics.Count);
+        Assert.Contains("primary", result.Diagnostics[0], StringComparison.Ordinal);
+        Assert.Contains("alternate upscale", result.Diagnostics[1], StringComparison.Ordinal);
+        Assert.Contains("trimmed crop", result.Diagnostics[2], StringComparison.Ordinal);
+        Assert.Contains("trimmed crop + alternate upscale", result.Diagnostics[3], StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScanDiscCard_PreferUpscaleFalse_SucceedsOnGoldenScreenshot()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+        using var bitmap = new Bitmap(ScreenshotPath("bloodwing_nocturne_s15_slot1.png"));
+
+        DiscScanResult result = pipeline.ScanDiscCard(bitmap, preferUpscale: false);
+
+        Assert.True(result.IsSuccess, string.Join(" | ", result.Diagnostics));
+        Assert.NotNull(result.Disc);
+        Assert.NotNull(result.UsedPass);
+        Assert.Equal("BloodwingNocturne", result.Disc.SetAndSlot!.Value.Key);
+    }
+
     private static string IntroduceSingleCharNoise(string text)
     {
         char replacement = text[0] == 'Q' ? 'X' : 'Q';

@@ -375,18 +375,19 @@ public sealed class AutoScanCoordinator
         return bestIndex;
     }
 
-    private static void TrimTrailingDuplicateFrames(List<ICapturedFrame> rowFrames)
+    private static void TrimTrailingDuplicateFrames(List<ICapturedFrame?> rowFrames)
     {
-        if (rowFrames.Count <= 1)
+        if (rowFrames.Count <= 1 || rowFrames[^1] is not ICapturedFrame trailingFrame)
         {
             return;
         }
 
-        string trailingHash = rowFrames[^1].Hash;
+        string trailingHash = trailingFrame.Hash;
         int removeFrom = rowFrames.Count;
         for (int i = rowFrames.Count - 2; i >= 0; i--)
         {
-            if (string.Equals(rowFrames[i].Hash, trailingHash, StringComparison.Ordinal))
+            if (rowFrames[i] is ICapturedFrame frame &&
+                string.Equals(frame.Hash, trailingHash, StringComparison.Ordinal))
             {
                 removeFrom = i + 1;
             }
@@ -398,7 +399,7 @@ public sealed class AutoScanCoordinator
 
         for (int i = rowFrames.Count - 1; i >= removeFrom; i--)
         {
-            rowFrames[i].Dispose();
+            rowFrames[i]?.Dispose();
             rowFrames.RemoveAt(i);
         }
     }
@@ -505,7 +506,7 @@ public sealed class AutoScanCoordinator
             }
 
             List<GridPoint> currentRow = equalizedGrid[currRowNum];
-            var rowFrames = new List<ICapturedFrame>(currentRow.Count);
+            var rowFrames = new List<ICapturedFrame?>(currentRow.Count);
 
             try
             {
@@ -530,7 +531,15 @@ public sealed class AutoScanCoordinator
                     continue;
                 }
 
-                List<string> thisRowHashes = rowFrames.Select(f => f.Hash).ToList();
+                var thisRowHashes = new List<string>(rowFrames.Count);
+                for (int i = 0; i < rowFrames.Count; i++)
+                {
+                    if (rowFrames[i] is ICapturedFrame capturedFrame)
+                    {
+                        thisRowHashes.Add(capturedFrame.Hash);
+                    }
+                }
+
                 string thisRowHash = string.Join('|', thisRowHashes);
 
                 bool enqueue = true;
@@ -573,8 +582,13 @@ public sealed class AutoScanCoordinator
                 {
                     for (int i = 0; i < rowFrames.Count; i++)
                     {
-                        ICapturedFrame frame = rowFrames[i];
-                        rowFrames[i] = null!;
+                        ICapturedFrame? frame = rowFrames[i];
+                        if (frame is null)
+                        {
+                            continue;
+                        }
+
+                        rowFrames[i] = null;
                         try
                         {
                             await writer.WriteAsync(frame, hardCt).ConfigureAwait(false);

@@ -71,6 +71,15 @@ public sealed class AutoScanCoordinatorTests
         var factory = new FakeWorkerFactory();
         var coordinator = new AutoScanCoordinator(adapter, factory);
 
+        var pausedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var progress = new Progress<AutoScanProgress>(p =>
+        {
+            if (p.State == AutoScanState.Paused)
+            {
+                pausedSignal.TrySetResult(true);
+            }
+        });
+
         bool pausedOnce = false;
         adapter.OnBeforeClick = point =>
         {
@@ -78,15 +87,14 @@ public sealed class AutoScanCoordinatorTests
             {
                 pausedOnce = true;
                 coordinator.Pause();
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(30);
-                    coordinator.Resume();
-                });
             }
         };
 
-        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+        Task<AutoScanResult> runTask = Task.Run(() => coordinator.RunAsync(FastOptions, progress));
+        await pausedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        coordinator.Resume();
+
+        AutoScanResult result = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.Equal(2, result.Discs.Count);
         Assert.False(result.WasHardCancelled);
@@ -359,6 +367,15 @@ public sealed class AutoScanCoordinatorTests
         var factory = new FakeWorkerFactory();
         var coordinator = new AutoScanCoordinator(adapter, factory);
 
+        var pausedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var progress = new Progress<AutoScanProgress>(p =>
+        {
+            if (p.State == AutoScanState.Paused)
+            {
+                pausedSignal.TrySetResult(true);
+            }
+        });
+
         bool pausedOnce = false;
         adapter.OnBeforeClick = point =>
         {
@@ -366,15 +383,14 @@ public sealed class AutoScanCoordinatorTests
             {
                 pausedOnce = true;
                 coordinator.Pause();
-                _ = Task.Run(async () =>
-                {
-                    await Task.Delay(30);
-                    coordinator.RequestHardStop();
-                });
             }
         };
 
-        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+        Task<AutoScanResult> runTask = Task.Run(() => coordinator.RunAsync(FastOptions, progress));
+        await pausedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        coordinator.RequestHardStop();
+
+        AutoScanResult result = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
 
         Assert.True(result.WasHardCancelled);
         Assert.Equal(AutoScanState.Cancelled, coordinator.State);
