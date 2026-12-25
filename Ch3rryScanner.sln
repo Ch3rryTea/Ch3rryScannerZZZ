@@ -6,6 +6,8 @@ Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ZzzScanner.Core", "src\ZzzS
 EndProject
 Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ZzzScanner.Tests", "tests\ZzzScanner.Tests\ZzzScanner.Tests.csproj", "{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D402}"
 EndProject
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "ZzzScanner.Vision", "src\ZzzScanner.Vision\ZzzScanner.Vision.csproj", "{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D403}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -20,6 +22,10 @@ Global
 		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D402}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D402}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D402}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D403}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D403}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D403}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B4C1A9E1-6F3B-4D2C-9E2A-11A0B2C3D403}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
