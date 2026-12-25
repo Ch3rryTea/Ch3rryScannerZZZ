@@ -105,11 +105,20 @@ public static class ZodSerializer
                 throw new InvalidDataException("ZOD root JSON element must be an object.");
             }
 
-            if (root.TryGetProperty("format", out JsonElement formatEl) &&
-                !string.Equals(formatEl.GetString(), FormatName, StringComparison.Ordinal))
+            if (root.TryGetProperty("format", out JsonElement formatEl))
             {
-                throw new InvalidDataException(
-                    $"Unsupported format '{formatEl.GetString()}'. Expected '{FormatName}'.");
+                if (formatEl.ValueKind != JsonValueKind.String)
+                {
+                    throw new InvalidDataException(
+                        $"Unsupported format value kind '{formatEl.ValueKind}'. Expected '{FormatName}'.");
+                }
+
+                string? formatValue = formatEl.GetString();
+                if (!string.Equals(formatValue, FormatName, StringComparison.Ordinal))
+                {
+                    throw new InvalidDataException(
+                        $"Unsupported format '{formatValue}'. Expected '{FormatName}'.");
+                }
             }
 
             if (!root.TryGetProperty("discs", out JsonElement discsEl) || discsEl.ValueKind != JsonValueKind.Array)

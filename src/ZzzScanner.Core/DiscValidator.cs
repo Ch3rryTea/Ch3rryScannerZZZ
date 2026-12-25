@@ -126,5 +126,4 @@ public static class DiscValidator
         return DiscValidationResult.Valid();
     }
 
-    public static bool IsInvalid(Disc disc) => !Validate(disc).IsValid;
 }

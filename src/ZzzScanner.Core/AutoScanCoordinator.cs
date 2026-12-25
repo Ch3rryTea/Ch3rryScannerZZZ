@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.ExceptionServices;
 using System.Threading.Channels;
 
 namespace ZzzScanner.Core;
@@ -15,6 +16,7 @@ public sealed class AutoScanCoordinator
 
     private Action? _cancelHardAction;
     private TaskCompletionSource<bool>? _pauseGate;
+    private bool _needsRefocusAfterResume;
     private volatile bool _isPaused;
     private volatile bool _softStopRequested;
     private volatile bool _hardStopRequested;
@@ -59,8 +61,7 @@ public sealed class AutoScanCoordinator
 
     public void Resume()
     {
-        TaskCompletionSource<bool>? gateToRelease = null;
-        bool shouldRefocus = false;
+        TaskCompletionSource<bool>? gateToRelease;
 
         lock (_stateLock)
         {
@@ -71,14 +72,9 @@ public sealed class AutoScanCoordinator
 
             _isPaused = false;
             _state = AutoScanState.Running;
+            _needsRefocusAfterResume = true;
             gateToRelease = _pauseGate;
             _pauseGate = null;
-            shouldRefocus = true;
-        }
-
-        if (shouldRefocus)
-        {
-            _captureAdapter.BringGameToFront();
         }
 
         gateToRelease?.TrySetResult(true);
@@ -91,6 +87,7 @@ public sealed class AutoScanCoordinator
         {
             _softStopRequested = true;
             _isPaused = false;
+            _needsRefocusAfterResume = false;
             if (_state is AutoScanState.Running or AutoScanState.Paused)
             {
                 _state = AutoScanState.Draining;
@@ -106,20 +103,19 @@ public sealed class AutoScanCoordinator
     public void RequestHardStop()
     {
         TaskCompletionSource<bool>? gateToRelease;
-        Action? cancelAction;
         lock (_stateLock)
         {
             _hardStopRequested = true;
             _softStopRequested = true;
             _isPaused = false;
+            _needsRefocusAfterResume = false;
             _state = AutoScanState.Cancelled;
             gateToRelease = _pauseGate;
             _pauseGate = null;
-            cancelAction = _cancelHardAction;
+            _cancelHardAction?.Invoke();
         }
 
         gateToRelease?.TrySetResult(false);
-        cancelAction?.Invoke();
     }
 
     public async Task<AutoScanResult> RunAsync(
@@ -148,14 +144,28 @@ public sealed class AutoScanCoordinator
         int processedCount = 0;
         int succeededCount = 0;
         int failedCount = 0;
+        Exception? workerFault = null;
 
         using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        void SafeCancelLinkedCts()
+        {
+            try
+            {
+                linkedCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // RunAsync already exited and disposed linkedCts.
+            }
+        }
+
         lock (_stateLock)
         {
-            _cancelHardAction = linkedCts.Cancel;
+            _cancelHardAction = SafeCancelLinkedCts;
             _softStopRequested = false;
             _hardStopRequested = false;
             _isPaused = false;
+            _needsRefocusAfterResume = false;
             _pauseGate = null;
             _state = AutoScanState.Running;
         }
@@ -183,28 +193,42 @@ public sealed class AutoScanCoordinator
             .Select(_ => Task.Run(
                 async () =>
                 {
-                    using IDiscOcrWorker worker = _workerFactory.CreateWorker();
-                    await foreach (ICapturedFrame frame in channel.Reader.ReadAllAsync(hardCt).ConfigureAwait(false))
+                    try
                     {
-                        using (frame)
+                        using IDiscOcrWorker worker = _workerFactory.CreateWorker();
+                        await foreach (ICapturedFrame frame in channel.Reader.ReadAllAsync(hardCt).ConfigureAwait(false))
                         {
-                            DiscOcrWorkerResult result = worker.ProcessFrame(frame);
-                            Interlocked.Increment(ref processedCount);
-                            if (result.IsSuccess && result.Disc is not null)
+                            using (frame)
                             {
-                                discoveredDiscs.Enqueue(result.Disc);
-                                Interlocked.Increment(ref succeededCount);
-                            }
-                            else
-                            {
-                                Interlocked.Increment(ref failedCount);
-                                _captureAdapter.SaveFailedFrame(
-                                    frame,
-                                    result.ErrorMessage ?? "OCR failed.");
-                            }
+                                DiscOcrWorkerResult result = worker.ProcessFrame(frame);
+                                Interlocked.Increment(ref processedCount);
+                                if (result.IsSuccess && result.Disc is not null)
+                                {
+                                    discoveredDiscs.Enqueue(result.Disc);
+                                    Interlocked.Increment(ref succeededCount);
+                                }
+                                else
+                                {
+                                    Interlocked.Increment(ref failedCount);
+                                    _captureAdapter.SaveFailedFrame(
+                                        frame,
+                                        result.ErrorMessage ?? "OCR failed.");
+                                }
 
-                            Report("Processing captured discs...");
+                                Report("Processing captured discs...");
+                            }
                         }
+                    }
+                    catch (OperationCanceledException) when (hardCt.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex)
+                    {
+                        Interlocked.CompareExchange(ref workerFault, ex, null);
+                        channel.Writer.TryComplete(ex);
+                        SafeCancelLinkedCts();
+                        throw;
                     }
                 },
                 hardCt))
@@ -234,7 +258,7 @@ public sealed class AutoScanCoordinator
             SetState(_hardStopRequested ? AutoScanState.Cancelled : AutoScanState.Completed);
             Report(_softStopRequested ? "Auto-scan stopped after processing." : "Auto-scan complete.");
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_hardStopRequested || cancellationToken.IsCancellationRequested)
         {
             channel.Writer.TryComplete();
             DrainAndDisposeRemaining(channel.Reader);
@@ -251,6 +275,33 @@ public sealed class AutoScanCoordinator
             SetState(AutoScanState.Cancelled);
             Report("Auto-scan stopped immediately.");
         }
+        catch (Exception)
+        {
+            SafeCancelLinkedCts();
+            channel.Writer.TryComplete();
+            DrainAndDisposeRemaining(channel.Reader);
+
+            try
+            {
+                await Task.WhenAll(workers).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected while stopping remaining workers after a fault.
+            }
+            catch
+            {
+                // Prefer rethrowing the captured worker fault or original producer exception below.
+            }
+
+            SetState(AutoScanState.Cancelled);
+            if (Volatile.Read(ref workerFault) is Exception capturedWorkerFault)
+            {
+                ExceptionDispatchInfo.Capture(capturedWorkerFault).Throw();
+            }
+
+            throw;
+        }
         finally
         {
             lock (_stateLock)
@@ -258,6 +309,7 @@ public sealed class AutoScanCoordinator
                 _cancelHardAction = null;
                 _pauseGate = null;
                 _isPaused = false;
+                _needsRefocusAfterResume = false;
             }
         }
 
@@ -358,7 +410,7 @@ public sealed class AutoScanCoordinator
             {
                 if (!_isPaused || _softStopRequested || _hardStopRequested)
                 {
-                    return;
+                    break;
                 }
 
                 waitTask = _pauseGate?.Task;
@@ -366,11 +418,26 @@ public sealed class AutoScanCoordinator
 
             if (waitTask is null)
             {
-                return;
+                break;
             }
 
-            report("Paused. Click Resume, Stop After Processing, or Stop Now.");
+            report("Paused. Click Resume (Esc) or Stop Now.");
             await waitTask.WaitAsync(hardCt).ConfigureAwait(false);
+        }
+
+        bool shouldRefocus = false;
+        lock (_stateLock)
+        {
+            if (_needsRefocusAfterResume && !_softStopRequested && !_hardStopRequested)
+            {
+                _needsRefocusAfterResume = false;
+                shouldRefocus = true;
+            }
+        }
+
+        if (shouldRefocus)
+        {
+            _captureAdapter.BringGameToFront();
         }
     }
 

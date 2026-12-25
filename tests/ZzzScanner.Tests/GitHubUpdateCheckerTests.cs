@@ -74,8 +74,59 @@ public sealed class GitHubUpdateCheckerTests
         Assert.NotNull(result.ProgramUpdate);
         Assert.Equal("v1.4.0", result.ProgramUpdate.TagName);
         Assert.Equal("Stable release", result.ProgramUpdate.ReleaseNotes);
+        Assert.Equal(
+            new Uri("https://github.com/Ch3rryTea/Ch3rryScannerZZZ/releases/tag/v1.4.0"),
+            result.ProgramUpdate.ReleasePageUri);
         Assert.NotNull(result.DataUpdate);
         Assert.Equal("3.5", result.DataUpdate.DataVersion);
+        Assert.Empty(result.Warnings);
+    }
+
+    [Theory]
+    [InlineData("file:///C:/Windows/System32/cmd.exe")]
+    [InlineData("http://github.com/Ch3rryTea/Ch3rryScannerZZZ/releases/tag/v1.4.0")]
+    [InlineData("https://evil.example/Ch3rryTea/Ch3rryScannerZZZ/releases/tag/v1.4.0")]
+    [InlineData("https://github.com/OtherOrg/OtherRepo/releases/tag/v1.4.0")]
+    public async Task CheckForUpdatesAsync_UntrustedHtmlUrl_FallsBackToDefaultLatestReleasePage(string untrustedUrl)
+    {
+        string releasesJson = $$"""
+            [
+              { "tag_name": "v1.4.0", "draft": false, "prerelease": false, "body": "Notes", "html_url": "{{untrustedUrl}}" }
+            ]
+            """;
+
+        using var handler = new MockHttpMessageHandler(_ => CreateResponse(HttpStatusCode.OK, releasesJson));
+        using var httpClient = new HttpClient(handler);
+        var checker = new GitHubUpdateChecker(httpClient);
+
+        UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
+            CurrentProgramVersion: "1.0.0",
+            CurrentDataVersion: "3.5",
+            CheckProgramUpdates: true,
+            CheckDataUpdates: false,
+            IsManual: false,
+            TodayUtc: new DateOnly(2026, 12, 25)));
+
+        Assert.NotNull(result.ProgramUpdate);
+        Assert.Equal(GitHubUpdateChecker.DefaultLatestReleasePageUri, result.ProgramUpdate.ReleasePageUri);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_OlderRemoteDataVersion_DoesNotOfferDowngrade()
+    {
+        using var handler = new MockHttpMessageHandler(_ => CreateResponse(HttpStatusCode.OK, ValidArtifactInfoV35));
+        using var httpClient = new HttpClient(handler);
+        var checker = new GitHubUpdateChecker(httpClient);
+
+        UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
+            CurrentProgramVersion: "1.0.0",
+            CurrentDataVersion: "3.6",
+            CheckProgramUpdates: false,
+            CheckDataUpdates: true,
+            IsManual: false,
+            TodayUtc: new DateOnly(2026, 12, 25)));
+
+        Assert.Null(result.DataUpdate);
         Assert.Empty(result.Warnings);
     }
 
@@ -169,6 +220,64 @@ public sealed class GitHubUpdateCheckerTests
 
         Assert.False(result.HasAnyUpdate);
         Assert.Equal(2, result.Warnings.Count);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_SchemaInvalidArtifactInfo_RecordsWarningWithoutThrowing()
+    {
+        const string schemaInvalidJson = """
+            {
+              "DataVersion": "3.9",
+              "Sets": [ { "name": { "Woodpecker Electro": "WoodpeckerElectro" } } ],
+              "DiscTiers": [
+                { "rarity": "S", "data": { "Substats": [ { "name": { "HP": "hp" }, "step": "not-a-number" } ] } }
+              ],
+              "DiscSlots": [
+                { "slot": "not-an-int", "data": { "MainStats": [ { "name": { "HP": "hp" } } ] } }
+              ]
+            }
+            """;
+
+        using var handler = new MockHttpMessageHandler(_ => CreateResponse(HttpStatusCode.OK, schemaInvalidJson));
+        using var httpClient = new HttpClient(handler);
+        var checker = new GitHubUpdateChecker(httpClient);
+
+        UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
+            CurrentProgramVersion: "1.0.0",
+            CurrentDataVersion: "3.4",
+            CheckProgramUpdates: false,
+            CheckDataUpdates: true,
+            IsManual: false,
+            TodayUtc: new DateOnly(2026, 12, 25)));
+
+        Assert.Null(result.DataUpdate);
+        Assert.Single(result.Warnings);
+        Assert.Contains("failed validation", result.Warnings[0], StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CheckForUpdatesAsync_NetworkExceptionAndTimeout_RecordsWarningsWithoutThrowing()
+    {
+        using var handler = new MockHttpMessageHandler(req =>
+            req.RequestUri == GitHubUpdateChecker.DefaultReleasesApiUri
+                ? throw new HttpRequestException("offline")
+                : throw new TaskCanceledException("timeout"));
+
+        using var httpClient = new HttpClient(handler);
+        var checker = new GitHubUpdateChecker(httpClient);
+
+        UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
+            CurrentProgramVersion: "1.0.0",
+            CurrentDataVersion: "3.4",
+            CheckProgramUpdates: true,
+            CheckDataUpdates: true,
+            IsManual: true,
+            TodayUtc: new DateOnly(2026, 12, 25)));
+
+        Assert.False(result.HasAnyUpdate);
+        Assert.Equal(2, result.Warnings.Count);
+        Assert.Contains(result.Warnings, w => w.Contains("network error", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(result.Warnings, w => w.Contains("timed out", StringComparison.OrdinalIgnoreCase));
     }
 
     private static HttpResponseMessage CreateResponse(HttpStatusCode statusCode, string body) =>

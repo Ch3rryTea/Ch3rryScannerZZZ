@@ -164,14 +164,21 @@ public sealed class DiscCatalog
         var results = new List<NormalizedCandidate<DiscSetAndSlot>>();
         foreach (JsonElement setEl in setsEl.EnumerateArray())
         {
-            if (!setEl.TryGetProperty("name", out JsonElement nameObj) || nameObj.ValueKind != JsonValueKind.Object)
+            if (setEl.ValueKind != JsonValueKind.Object ||
+                !setEl.TryGetProperty("name", out JsonElement nameObj) ||
+                nameObj.ValueKind != JsonValueKind.Object)
             {
-                throw new InvalidDataException("Each entry in 'Sets' must contain a 'name' object.");
+                throw new InvalidDataException("Each entry in 'Sets' must be an object containing a 'name' object.");
             }
 
             foreach (JsonProperty prop in nameObj.EnumerateObject())
             {
                 string displayName = prop.Name;
+                if (prop.Value.ValueKind != JsonValueKind.String)
+                {
+                    throw new InvalidDataException($"Set '{displayName}' must have a string key.");
+                }
+
                 string key = prop.Value.GetString()
                     ?? throw new InvalidDataException($"Set '{displayName}' has a null key.");
 
@@ -197,17 +204,40 @@ public sealed class DiscCatalog
         var results = new Dictionary<int, IReadOnlyList<NormalizedCandidate<DiscMainStat>>>();
         foreach (JsonElement slotEl in slotsEl.EnumerateArray())
         {
-            int slotNum = slotEl.GetProperty("slot").GetInt32();
-            JsonElement dataEl = slotEl.GetProperty("data");
-            JsonElement mainStatsEl = dataEl.GetProperty("MainStats");
+            if (slotEl.ValueKind != JsonValueKind.Object ||
+                !slotEl.TryGetProperty("slot", out JsonElement slotNumEl) ||
+                slotNumEl.ValueKind != JsonValueKind.Number ||
+                !slotNumEl.TryGetInt32(out int slotNum))
+            {
+                throw new InvalidDataException("Each entry in 'DiscSlots' must contain an integer 'slot'.");
+            }
+
+            if (!slotEl.TryGetProperty("data", out JsonElement dataEl) ||
+                dataEl.ValueKind != JsonValueKind.Object ||
+                !dataEl.TryGetProperty("MainStats", out JsonElement mainStatsEl) ||
+                mainStatsEl.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException($"DiscSlots entry for slot {slotNum} is missing 'data.MainStats' array.");
+            }
 
             var list = new List<NormalizedCandidate<DiscMainStat>>();
             foreach (JsonElement statEl in mainStatsEl.EnumerateArray())
             {
-                JsonElement nameObj = statEl.GetProperty("name");
+                if (statEl.ValueKind != JsonValueKind.Object ||
+                    !statEl.TryGetProperty("name", out JsonElement nameObj) ||
+                    nameObj.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidDataException($"Each MainStat entry in slot {slotNum} must contain a 'name' object.");
+                }
+
                 foreach (JsonProperty prop in nameObj.EnumerateObject())
                 {
                     string displayName = prop.Name;
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                    {
+                        throw new InvalidDataException($"MainStat '{displayName}' in slot {slotNum} must have a string key.");
+                    }
+
                     string key = prop.Value.GetString()
                         ?? throw new InvalidDataException($"MainStat '{displayName}' in slot {slotNum} has a null key.");
                     var item = new DiscMainStat(displayName, key);
@@ -231,7 +261,14 @@ public sealed class DiscCatalog
         var results = new Dictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>>();
         foreach (JsonElement tierEl in tiersEl.EnumerateArray())
         {
-            string rarityText = tierEl.GetProperty("rarity").GetString()
+            if (tierEl.ValueKind != JsonValueKind.Object ||
+                !tierEl.TryGetProperty("rarity", out JsonElement rarityEl) ||
+                rarityEl.ValueKind != JsonValueKind.String)
+            {
+                throw new InvalidDataException("Each DiscTiers entry must contain a string 'rarity'.");
+            }
+
+            string rarityText = rarityEl.GetString()
                 ?? throw new InvalidDataException("DiscTiers entry is missing 'rarity'.");
 
             if (!Enum.TryParse(rarityText, ignoreCase: false, out DiscRarity rarity))
@@ -239,17 +276,40 @@ public sealed class DiscCatalog
                 throw new InvalidDataException($"Unknown disc rarity '{rarityText}'.");
             }
 
-            JsonElement substatsEl = tierEl.GetProperty("data").GetProperty("Substats");
+            if (!tierEl.TryGetProperty("data", out JsonElement dataEl) ||
+                dataEl.ValueKind != JsonValueKind.Object ||
+                !dataEl.TryGetProperty("Substats", out JsonElement substatsEl) ||
+                substatsEl.ValueKind != JsonValueKind.Array)
+            {
+                throw new InvalidDataException($"DiscTiers entry for rarity '{rarity}' is missing 'data.Substats' array.");
+            }
+
             var list = new List<NormalizedCandidate<DiscSubStat>>();
 
             foreach (JsonElement substatEl in substatsEl.EnumerateArray())
             {
-                double step = substatEl.GetProperty("step").GetDouble();
-                JsonElement nameObj = substatEl.GetProperty("name");
+                if (substatEl.ValueKind != JsonValueKind.Object ||
+                    !substatEl.TryGetProperty("step", out JsonElement stepEl) ||
+                    stepEl.ValueKind != JsonValueKind.Number ||
+                    !stepEl.TryGetDouble(out double step))
+                {
+                    throw new InvalidDataException($"Each Substat entry in tier '{rarity}' must contain a numeric 'step'.");
+                }
+
+                if (!substatEl.TryGetProperty("name", out JsonElement nameObj) ||
+                    nameObj.ValueKind != JsonValueKind.Object)
+                {
+                    throw new InvalidDataException($"Each Substat entry in tier '{rarity}' must contain a 'name' object.");
+                }
 
                 foreach (JsonProperty prop in nameObj.EnumerateObject())
                 {
                     string statName = prop.Name;
+                    if (prop.Value.ValueKind != JsonValueKind.String)
+                    {
+                        throw new InvalidDataException($"Substat '{statName}' in tier {rarity} must have a string key.");
+                    }
+
                     string statKey = prop.Value.GetString()
                         ?? throw new InvalidDataException($"Substat '{statName}' in tier {rarity} has a null key.");
 

@@ -196,22 +196,29 @@ public sealed class TesseractDiscOcr : IDisposable
     internal static List<(int Top, int Bottom)> SegmentTextRows(IReadOnlyList<int> rowInkCounts, int height)
     {
         var textRows = new List<(int Top, int Bottom)>();
+        int limit = Math.Min(height, rowInkCounts.Count);
         int i = 0;
 
-        while (i + 1 < height)
+        while (i < limit)
         {
-            while (i + 1 < height && rowInkCounts[i] == 0)
+            while (i < limit && rowInkCounts[i] == 0)
             {
                 i++;
+            }
+
+            if (i >= limit)
+            {
+                break;
             }
 
             int rowTop = i;
-            while (i + 1 < height && rowInkCounts[i] != 0)
+            while (i + 1 < limit && rowInkCounts[i] != 0)
             {
                 i++;
             }
 
-            textRows.Add((Math.Max(0, rowTop), Math.Min(height - 1, i)));
+            textRows.Add((Math.Max(0, rowTop), Math.Min(limit - 1, i)));
+            i++;
         }
 
         return textRows;
@@ -275,7 +282,7 @@ public sealed class TesseractDiscOcr : IDisposable
         return (match, cleaned);
     }
 
-    private char ReadWrappedSlotDigit(Bitmap image, int rowTop, int rowBottom)
+    internal char ReadWrappedSlotDigit(Bitmap image, int rowTop, int rowBottom)
     {
         int rowHeight = rowBottom - rowTop;
         int slotTop = rowTop + (rowHeight / 2);

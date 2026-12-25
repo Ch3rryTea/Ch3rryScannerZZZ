@@ -27,9 +27,20 @@ public static class DiscGridDetector
         BitmapData data = gridAreaImage.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
-            stride = data.Stride;
+            stride = Math.Abs(data.Stride);
             pixels = new byte[stride * height];
-            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            if (data.Stride >= 0)
+            {
+                Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    IntPtr rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
+                    Marshal.Copy(rowPtr, pixels, y * stride, stride);
+                }
+            }
         }
         finally
         {

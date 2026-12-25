@@ -14,39 +14,80 @@ public sealed class SettingsStoreTests
         SettingsLoadResult result = store.Load();
 
         Assert.Null(result.WarningMessage);
-        Assert.Equal(0, result.Settings.FilterMinLevel);
-        Assert.Equal(15, result.Settings.FilterMaxLevel);
-        Assert.Equal(DiscRarity.S, result.Settings.FilterMinRarity);
-        Assert.Equal(DiscRarity.S, result.Settings.FilterMaxRarity);
+        Assert.Equal(200, result.Settings.ClickSleepWaitMs);
+        Assert.Equal(500, result.Settings.ScrollSleepWaitMs);
+        Assert.Equal(300, result.Settings.RecheckWaitMs);
+        Assert.True(result.Settings.ProcessHandleInteractions);
+        Assert.False(result.Settings.SaveDebugImages);
         Assert.False(result.Settings.CheckDataUpdates);
         Assert.False(result.Settings.CheckVersionUpdates);
     }
 
     [Fact]
-    public void SaveAndLoad_RoundTripsAndClampsOutOfRangeValues()
+    public void SaveAndLoad_RoundTripsClampsAndLeavesNoTempFile()
     {
         string tempPath = Path.Combine(Path.GetTempPath(), $"zzz_settings_rt_{Guid.NewGuid():N}.json");
         try
         {
             var store = new SettingsStore(tempPath);
             var raw = new AppSettings(
-                FilterMinLevel: -5,
-                FilterMaxLevel: 99,
-                FilterMinRarity: DiscRarity.A,
-                FilterMaxRarity: DiscRarity.B,
-                CaptureOnRead: false,
-                SaveDebugImages: true);
+                SaveDebugImages: true,
+                ProcessHandleInteractions: false,
+                ClickSleepWaitMs: 1,
+                ScrollSleepWaitMs: 99999,
+                RecheckWaitMs: 5,
+                CheckDataUpdates: true,
+                CheckVersionUpdates: true);
 
             store.Save(raw);
+            Assert.False(File.Exists(tempPath + ".tmp"));
+
             SettingsLoadResult loaded = store.Load();
 
             Assert.Null(loaded.WarningMessage);
-            Assert.Equal(0, loaded.Settings.FilterMinLevel);
-            Assert.Equal(15, loaded.Settings.FilterMaxLevel);
-            Assert.Equal(DiscRarity.A, loaded.Settings.FilterMinRarity);
-            Assert.Equal(DiscRarity.A, loaded.Settings.FilterMaxRarity);
-            Assert.False(loaded.Settings.CaptureOnRead);
             Assert.True(loaded.Settings.SaveDebugImages);
+            Assert.False(loaded.Settings.ProcessHandleInteractions);
+            Assert.Equal(20, loaded.Settings.ClickSleepWaitMs);
+            Assert.Equal(10000, loaded.Settings.ScrollSleepWaitMs);
+            Assert.Equal(50, loaded.Settings.RecheckWaitMs);
+            Assert.True(loaded.Settings.CheckDataUpdates);
+            Assert.True(loaded.Settings.CheckVersionUpdates);
+        }
+        finally
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+    }
+
+    [Fact]
+    public void Load_LegacyJsonWithRemovedFields_IgnoresUnknownProperties()
+    {
+        string tempPath = Path.Combine(Path.GetTempPath(), $"zzz_settings_legacy_{Guid.NewGuid():N}.json");
+        try
+        {
+            const string legacyJson = """
+                {
+                  "FilterMinLevel": 0,
+                  "FilterMaxLevel": 15,
+                  "FilterMinRarity": 2,
+                  "FilterMaxRarity": 2,
+                  "CaptureOnRead": true,
+                  "ScrollTestWaitMs": 100,
+                  "SaveDebugImages": true,
+                  "ClickSleepWaitMs": 250
+                }
+                """;
+            File.WriteAllText(tempPath, legacyJson);
+            var store = new SettingsStore(tempPath);
+
+            SettingsLoadResult loaded = store.Load();
+
+            Assert.Null(loaded.WarningMessage);
+            Assert.True(loaded.Settings.SaveDebugImages);
+            Assert.Equal(250, loaded.Settings.ClickSleepWaitMs);
         }
         finally
         {
@@ -70,7 +111,7 @@ public sealed class SettingsStoreTests
 
             Assert.NotNull(loaded.WarningMessage);
             Assert.Contains("Failed to parse", loaded.WarningMessage, StringComparison.Ordinal);
-            Assert.Equal(15, loaded.Settings.FilterMaxLevel);
+            Assert.Equal(200, loaded.Settings.ClickSleepWaitMs);
         }
         finally
         {

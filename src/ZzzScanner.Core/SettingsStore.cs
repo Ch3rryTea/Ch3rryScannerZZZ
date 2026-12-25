@@ -72,6 +72,8 @@ public sealed class SettingsStore
         }
 
         string json = JsonSerializer.Serialize(settings.Normalized(), SerializerOptions);
-        File.WriteAllText(_filePath, json);
+        string tempPath = _filePath + ".tmp";
+        File.WriteAllText(tempPath, json);
+        File.Move(tempPath, _filePath, overwrite: true);
     }
 }

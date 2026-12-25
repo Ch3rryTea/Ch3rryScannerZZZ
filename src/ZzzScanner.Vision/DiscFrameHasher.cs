@@ -25,9 +25,8 @@ public static class DiscFrameHasher
         BitmapData data = cardImage.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
-            int stride = data.Stride;
-            byte[] pixels = new byte[stride * inspectRows];
-            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            int stride = Math.Abs(data.Stride);
+            byte[] pixels = CopyBitmapRows(data, inspectRows, stride);
 
             for (int y = 0; y < inspectRows; y++)
             {
@@ -65,9 +64,8 @@ public static class DiscFrameHasher
         BitmapData data = cardImage.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
-            int stride = data.Stride;
-            byte[] buffer = new byte[stride * height];
-            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+            int stride = Math.Abs(data.Stride);
+            byte[] buffer = CopyBitmapRows(data, height, stride);
 
             int maskedRows = height / 4;
             int maskedByteCount = Math.Min(buffer.Length, maskedRows * stride);
@@ -83,5 +81,24 @@ public static class DiscFrameHasher
         {
             cardImage.UnlockBits(data);
         }
+    }
+
+    private static byte[] CopyBitmapRows(BitmapData data, int rowCount, int absStride)
+    {
+        byte[] buffer = new byte[absStride * rowCount];
+        if (data.Stride >= 0)
+        {
+            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+        }
+        else
+        {
+            for (int y = 0; y < rowCount; y++)
+            {
+                IntPtr rowPtr = IntPtr.Add(data.Scan0, y * data.Stride);
+                Marshal.Copy(rowPtr, buffer, y * absStride, absStride);
+            }
+        }
+
+        return buffer;
     }
 }
