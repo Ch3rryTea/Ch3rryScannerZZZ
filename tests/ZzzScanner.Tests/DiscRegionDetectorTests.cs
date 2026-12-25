@@ -55,4 +55,32 @@ public sealed class DiscRegionDetectorTests
         Assert.Throws<ArgumentOutOfRangeException>(
             () => DiscRegionDetector.FindDiscArea(img, new Rectangle(0, 0, 0, 100)));
     }
+
+    [Fact]
+    public void FindDiscArea_NearBlackBackgroundAroundCard_IsolatesCardWithoutOverrunningLeftEdge()
+    {
+        using var fullImage = new Bitmap(1000, 600, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(fullImage))
+        {
+            // Dark near-black UI background (R=6, G=8, B=10) must not match IsPerfectBlack
+            // or widen the right-to-left card column streak past the left panel edge.
+            using var nearBlackBg = new SolidBrush(Color.FromArgb(255, 6, 8, 10));
+            graphics.FillRectangle(nearBlackBg, 0, 0, 1000, 600);
+
+            // Card placed in the right half: x in [620..920] (width 300), y in [60..480] (height 420).
+            using var cardBodyBrush = new SolidBrush(Color.FromArgb(255, 40, 40, 40));
+            graphics.FillRectangle(cardBodyBrush, 620, 60, 300, 420);
+
+            // Exact-black top header band (> 12.5% of panel height) and white bottom text band.
+            graphics.FillRectangle(Brushes.Black, 620, 60, 300, 100);
+            graphics.FillRectangle(Brushes.White, 630, 440, 280, 20);
+        }
+
+        Rectangle detected = DiscRegionDetector.FindDiscArea(fullImage, new Rectangle(0, 0, 1000, 600));
+
+        Assert.InRange(detected.Left, 615, 625);
+        Assert.InRange(detected.Width, 290, 305);
+        Assert.InRange(detected.Top, 55, 65);
+        Assert.InRange(detected.Height, 390, 425);
+    }
 }
