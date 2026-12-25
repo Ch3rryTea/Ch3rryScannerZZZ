@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -26,22 +27,31 @@ public static class DiscFrameHasher
         try
         {
             int stride = Math.Abs(data.Stride);
-            byte[] pixels = CopyBitmapRows(data, inspectRows, stride);
-
-            for (int y = 0; y < inspectRows; y++)
+            int byteCount = stride * inspectRows;
+            byte[] pixels = ArrayPool<byte>.Shared.Rent(byteCount);
+            try
             {
-                int rowOffset = y * stride;
-                for (int x = 0; x < width; x++)
+                CopyBitmapRows(data, inspectRows, stride, pixels, byteCount);
+
+                for (int y = 0; y < inspectRows; y++)
                 {
-                    ReadOnlySpan<byte> px = pixels.AsSpan(rowOffset + (x * 4), 4);
-                    if (PixelColorRules.IsPerfectWhite(px))
+                    int rowOffset = y * stride;
+                    for (int x = 0; x < width; x++)
                     {
-                        return true;
+                        ReadOnlySpan<byte> px = pixels.AsSpan(rowOffset + (x * 4), 4);
+                        if (PixelColorRules.IsPerfectWhite(px))
+                        {
+                            return true;
+                        }
                     }
                 }
-            }
 
-            return false;
+                return false;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(pixels);
+            }
         }
         finally
         {
@@ -65,17 +75,26 @@ public static class DiscFrameHasher
         try
         {
             int stride = Math.Abs(data.Stride);
-            byte[] buffer = CopyBitmapRows(data, height, stride);
-
-            int maskedRows = height / 4;
-            int maskedByteCount = Math.Min(buffer.Length, maskedRows * stride);
-            for (int i = 0; i < maskedByteCount; i++)
+            int byteCount = stride * height;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(byteCount);
+            try
             {
-                buffer[i] &= TopQuarterFlickerMask;
-            }
+                CopyBitmapRows(data, height, stride, buffer, byteCount);
 
-            byte[] hash = SHA256.HashData(buffer);
-            return Convert.ToHexString(hash);
+                int maskedRows = height / 4;
+                int maskedByteCount = Math.Min(byteCount, maskedRows * stride);
+                for (int i = 0; i < maskedByteCount; i++)
+                {
+                    buffer[i] &= TopQuarterFlickerMask;
+                }
+
+                byte[] hash = SHA256.HashData(buffer.AsSpan(0, byteCount));
+                return Convert.ToHexString(hash);
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer);
+            }
         }
         finally
         {
@@ -83,12 +102,11 @@ public static class DiscFrameHasher
         }
     }
 
-    private static byte[] CopyBitmapRows(BitmapData data, int rowCount, int absStride)
+    private static void CopyBitmapRows(BitmapData data, int rowCount, int absStride, byte[] buffer, int byteCount)
     {
-        byte[] buffer = new byte[absStride * rowCount];
         if (data.Stride >= 0)
         {
-            Marshal.Copy(data.Scan0, buffer, 0, buffer.Length);
+            Marshal.Copy(data.Scan0, buffer, 0, byteCount);
         }
         else
         {
@@ -98,7 +116,5 @@ public static class DiscFrameHasher
                 Marshal.Copy(rowPtr, buffer, y * absStride, absStride);
             }
         }
-
-        return buffer;
     }
 }

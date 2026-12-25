@@ -69,4 +69,42 @@ public sealed class DiscCatalogSchemaTests
         Assert.Empty(result.Discs);
         Assert.Single(result.Warnings);
     }
+
+    [Fact]
+    public void LoadFromJson_DuplicateSetKey_ThrowsInvalidDataException()
+    {
+        const string duplicateSetJson = """
+            {
+              "DataVersion": "3.5",
+              "Sets": [
+                { "name": { "Woodpecker Electro": "WoodpeckerElectro" } },
+                { "name": { "Woodpecker Duplicate": "WoodpeckerElectro" } }
+              ],
+              "DiscTiers": [],
+              "DiscSlots": []
+            }
+            """;
+
+        InvalidDataException ex = Assert.Throws<InvalidDataException>(() => DiscCatalog.LoadFromJson(duplicateSetJson));
+        Assert.Contains("WoodpeckerElectro", ex.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"format":"ZOD","version":2,"discs":[]}""")]
+    [InlineData("""{"format":"ZOD","version":0,"discs":[]}""")]
+    [InlineData("""{"format":"ZOD","version":"1","discs":[]}""")]
+    public void ZodDeserialize_UnsupportedVersion_ThrowsInvalidDataException(string zodJson)
+    {
+        const string catalogJson = """
+            {
+              "DataVersion": "3.5",
+              "Sets": [ { "name": { "Woodpecker Electro": "WoodpeckerElectro" } } ],
+              "DiscTiers": [ { "rarity": "S", "data": { "Substats": [ { "name": { "HP": "hp" }, "step": 112 } ] } } ],
+              "DiscSlots": [ { "slot": 1, "data": { "MainStats": [ { "name": { "HP": "hp" } } ] } } ]
+            }
+            """;
+
+        DiscCatalog catalog = DiscCatalog.LoadFromJson(catalogJson);
+        Assert.Throws<InvalidDataException>(() => ZodSerializer.Deserialize(zodJson, catalog));
+    }
 }

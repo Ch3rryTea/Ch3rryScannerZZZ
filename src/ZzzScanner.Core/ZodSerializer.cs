@@ -60,8 +60,8 @@ public static class ZodSerializer
 
             for (int i = 0; i < discs.Count; i++)
             {
-                Disc disc = discs[i];
-                if (!DiscValidator.Validate(disc).IsValid || !activeFilter.Matches(disc))
+                Disc? disc = discs[i];
+                if (disc is null || !DiscValidator.Validate(disc).IsValid || !activeFilter.Matches(disc))
                 {
                     skippedCount++;
                     continue;
@@ -118,6 +118,21 @@ public static class ZodSerializer
                 {
                     throw new InvalidDataException(
                         $"Unsupported format '{formatValue}'. Expected '{FormatName}'.");
+                }
+            }
+
+            if (root.TryGetProperty("version", out JsonElement versionEl))
+            {
+                if (versionEl.ValueKind != JsonValueKind.Number || !versionEl.TryGetInt32(out int version))
+                {
+                    throw new InvalidDataException(
+                        $"Unsupported ZOD version value '{versionEl}'. Expected integer version 1..{FormatVersion}.");
+                }
+
+                if (version <= 0 || version > FormatVersion)
+                {
+                    throw new InvalidDataException(
+                        $"Unsupported ZOD format version {version}. Maximum supported version is {FormatVersion}.");
                 }
             }
 
