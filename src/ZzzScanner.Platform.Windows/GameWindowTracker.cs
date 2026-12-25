@@ -137,7 +137,7 @@ public sealed class GameWindowTracker : IGameWindowTracker
 
         _ = NativeMethods.SetForegroundWindow(handle);
 
-        long deadline = Environment.TickCount64 + 250;
+        long deadline = Environment.TickCount64 + 500;
         while (NativeMethods.GetForegroundWindow() != handle && Environment.TickCount64 < deadline)
         {
             Thread.Sleep(15);

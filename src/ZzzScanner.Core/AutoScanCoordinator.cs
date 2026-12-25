@@ -492,7 +492,6 @@ public sealed class AutoScanCoordinator
             gridArea.X + (gridArea.Width / 2),
             gridArea.Y + (gridArea.Height / 2));
 
-        string? lastRowHash = null;
         List<string> prevRowHashes = [];
 
         int currRowNum = 0;
@@ -539,7 +538,7 @@ public sealed class AutoScanCoordinator
                     }
                 }
 
-                string thisRowHash = string.Join('|', thisRowHashes);
+                bool sameAsPreviousRow = IsSamePhysicalRow(thisRowHashes, prevRowHashes);
 
                 bool enqueue = true;
                 bool increment = true;
@@ -547,7 +546,7 @@ public sealed class AutoScanCoordinator
 
                 if (currRowNum == rowCount - 2 && rowCount > 2)
                 {
-                    if (string.Equals(thisRowHash, lastRowHash, StringComparison.Ordinal))
+                    if (sameAsPreviousRow)
                     {
                         enqueue = false;
                         increment = true;
@@ -561,7 +560,7 @@ public sealed class AutoScanCoordinator
                 }
                 else if (currRowNum == rowCount - 1 && rowCount != 1)
                 {
-                    if (string.Equals(thisRowHash, lastRowHash, StringComparison.Ordinal))
+                    if (sameAsPreviousRow)
                     {
                         enqueue = false;
                     }
@@ -596,7 +595,6 @@ public sealed class AutoScanCoordinator
                     }
                 }
 
-                lastRowHash = thisRowHash;
                 prevRowHashes = thisRowHashes;
 
                 if (shouldScroll && !_softStopRequested)
@@ -680,6 +678,7 @@ public sealed class AutoScanCoordinator
         CancellationToken hardCt)
     {
         IReadOnlyList<IReadOnlyList<GridPoint>>? lastRecheckGrid = null;
+        int lastBestRowIdx = -1;
 
         for (int notch = 0; notch < MaxScrollNotches; notch++)
         {
@@ -705,6 +704,7 @@ public sealed class AutoScanCoordinator
 
             lastRecheckGrid = recheckGrid;
             int bestRowIdx = FindClosestRowIndex(recheckGrid, baseScrollRowY);
+            lastBestRowIdx = bestRowIdx;
             IReadOnlyList<GridPoint> candidateRow = recheckGrid[bestRowIdx];
             if (candidateRow.Count == 0)
             {
@@ -734,10 +734,56 @@ public sealed class AutoScanCoordinator
 
         if (lastRecheckGrid is not null && lastRecheckGrid.Count > 0)
         {
-            equalizedGrid[rowCount - 1] = lastRecheckGrid[^1].ToList();
+            if (lastBestRowIdx >= 0 && lastBestRowIdx + 1 < lastRecheckGrid.Count)
+            {
+                equalizedGrid[rowCount - 1] = lastRecheckGrid[lastBestRowIdx + 1].ToList();
+            }
+            else if (lastBestRowIdx >= lastRecheckGrid.Count - 1)
+            {
+                // The bottom-most visible row was already scanned at currRowNum; do not re-scan it.
+                equalizedGrid[rowCount - 1] = [];
+            }
+            else
+            {
+                equalizedGrid[rowCount - 1] = lastRecheckGrid[^1].ToList();
+            }
         }
 
         return false;
+    }
+
+    internal static bool IsSamePhysicalRow(IReadOnlyList<string> currentHashes, IReadOnlyList<string> previousHashes)
+    {
+        if (currentHashes.Count == 0 || previousHashes.Count == 0)
+        {
+            return false;
+        }
+
+        int comparedCols = Math.Min(currentHashes.Count, previousHashes.Count);
+        int matchingCols = 0;
+        HashSet<string>? distinctMatchingHashes = null;
+
+        for (int col = 0; col < comparedCols; col++)
+        {
+            if (string.Equals(currentHashes[col], previousHashes[col], StringComparison.Ordinal))
+            {
+                matchingCols++;
+                if (comparedCols >= 4)
+                {
+                    distinctMatchingHashes ??= new HashSet<string>(StringComparer.Ordinal);
+                    distinctMatchingHashes.Add(currentHashes[col]);
+                }
+            }
+        }
+
+        if (currentHashes.Count == previousHashes.Count && matchingCols == currentHashes.Count)
+        {
+            return true;
+        }
+
+        return comparedCols >= 4 &&
+               matchingCols > comparedCols / 2 &&
+               distinctMatchingHashes is { Count: >= 2 };
     }
 
     private async Task<bool> HasRowChangedAsync(
@@ -747,6 +793,14 @@ public sealed class AutoScanCoordinator
         Action<string> report,
         CancellationToken hardCt)
     {
+        bool useWideRowFlickerGuard = candidateRow.Count >= 4 && prevRowHashes.Count >= 4;
+        int changedCols = 0;
+        int matchingCols = 0;
+        HashSet<string>? distinctMatchingHashes = useWideRowFlickerGuard
+            ? new HashSet<string>(StringComparer.Ordinal)
+            : null;
+        int majorityThreshold = candidateRow.Count / 2;
+
         for (int col = 0; col < candidateRow.Count; col++)
         {
             if (_softStopRequested)
@@ -764,11 +818,38 @@ public sealed class AutoScanCoordinator
             string? expectedHash = col < prevRowHashes.Count ? prevRowHashes[col] : null;
             if (!string.Equals(probe.Hash, expectedHash, StringComparison.Ordinal))
             {
-                return true;
+                changedCols++;
+                if (!useWideRowFlickerGuard)
+                {
+                    return true;
+                }
+
+                if (changedCols >= 2 && matchingCols == 0)
+                {
+                    return true;
+                }
+            }
+            else
+            {
+                matchingCols++;
+                if (distinctMatchingHashes is not null)
+                {
+                    distinctMatchingHashes.Add(probe.Hash);
+                    if (matchingCols > majorityThreshold && distinctMatchingHashes.Count >= 2)
+                    {
+                        return false;
+                    }
+                }
             }
         }
 
-        return false;
+        if (!useWideRowFlickerGuard)
+        {
+            return false;
+        }
+
+        return changedCols > 0 &&
+               !(matchingCols > majorityThreshold && distinctMatchingHashes is { Count: >= 2 });
     }
 
     private async Task ExecuteInputWithFocusRecoveryAsync(
