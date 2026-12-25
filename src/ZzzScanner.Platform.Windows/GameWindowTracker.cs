@@ -50,23 +50,22 @@ public sealed class GameWindowTracker : IGameWindowTracker
     {
         Volatile.Write(ref _gameHandle, IntPtr.Zero);
 
-        if (!Enabled || !IsAdministrator())
+        if (!Enabled)
         {
             return false;
         }
 
         Process[] processes = Process.GetProcessesByName(DefaultProcessName);
+        var candidates = new List<(IntPtr Handle, string Title)>();
         try
         {
             foreach (Process proc in processes)
             {
                 try
                 {
-                    if (string.Equals(proc.MainWindowTitle, DefaultWindowTitle, StringComparison.Ordinal) &&
-                        proc.MainWindowHandle != IntPtr.Zero)
+                    if (proc.MainWindowHandle != IntPtr.Zero)
                     {
-                        Volatile.Write(ref _gameHandle, proc.MainWindowHandle);
-                        return true;
+                        candidates.Add((proc.MainWindowHandle, proc.MainWindowTitle));
                     }
                 }
                 catch (InvalidOperationException)
@@ -87,7 +86,40 @@ public sealed class GameWindowTracker : IGameWindowTracker
             }
         }
 
+        IntPtr selected = SelectBestGameWindowHandle(candidates);
+        if (selected != IntPtr.Zero)
+        {
+            Volatile.Write(ref _gameHandle, selected);
+            return true;
+        }
+
         return false;
+    }
+
+    public static IntPtr SelectBestGameWindowHandle(IEnumerable<(IntPtr Handle, string Title)> candidates)
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        IntPtr fallback = IntPtr.Zero;
+        foreach ((IntPtr handle, string title) in candidates)
+        {
+            if (handle == IntPtr.Zero)
+            {
+                continue;
+            }
+
+            if (string.Equals(title, DefaultWindowTitle, StringComparison.Ordinal))
+            {
+                return handle;
+            }
+
+            if (fallback == IntPtr.Zero)
+            {
+                fallback = handle;
+            }
+        }
+
+        return fallback;
     }
 
     public bool BringGameToFront()
@@ -103,9 +135,15 @@ public sealed class GameWindowTracker : IGameWindowTracker
             _ = NativeMethods.ShowWindow(handle, NativeMethods.SwRestore);
         }
 
-        bool focused = NativeMethods.SetForegroundWindow(handle);
-        Thread.Sleep(100);
-        return focused || NativeMethods.GetForegroundWindow() == handle;
+        _ = NativeMethods.SetForegroundWindow(handle);
+
+        long deadline = Environment.TickCount64 + 250;
+        while (NativeMethods.GetForegroundWindow() != handle && Environment.TickCount64 < deadline)
+        {
+            Thread.Sleep(15);
+        }
+
+        return NativeMethods.GetForegroundWindow() == handle;
     }
 
     public static void BringWindowToFront(IntPtr windowHandle)

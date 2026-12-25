@@ -17,25 +17,33 @@ public static class Win32InputController
         SetCursorPositionOrThrow(x, y);
         int cbSize = Marshal.SizeOf<NativeInput>();
 
-        var down = new NativeInput
-        {
-            Type = NativeMethods.InputMouse,
-            MouseInput = new NativeMouseInput
+        NativeInput[] click =
+        [
+            new()
             {
-                DwFlags = NativeMethods.MouseEventfLeftDown,
+                Type = NativeMethods.InputMouse,
+                MouseInput = new NativeMouseInput
+                {
+                    DwFlags = NativeMethods.MouseEventfLeftDown,
+                },
             },
-        };
-        SendSingleInputOrThrow(ref down, cbSize, "left-button down");
+            new()
+            {
+                Type = NativeMethods.InputMouse,
+                MouseInput = new NativeMouseInput
+                {
+                    DwFlags = NativeMethods.MouseEventfLeftUp,
+                },
+            },
+        ];
 
-        var up = new NativeInput
+        uint sent = NativeMethods.SendInput((uint)click.Length, ref click[0], cbSize);
+        if (sent != click.Length)
         {
-            Type = NativeMethods.InputMouse,
-            MouseInput = new NativeMouseInput
-            {
-                DwFlags = NativeMethods.MouseEventfLeftUp,
-            },
-        };
-        SendSingleInputOrThrow(ref up, cbSize, "left-button up");
+            throw new Win32Exception(
+                Marshal.GetLastWin32Error(),
+                $"SendInput failed during left click (sent {sent}/2 events; input may be blocked by UIPI or desktop state).");
+        }
     }
 
     public static void ScrollVerticalAt(int x, int y, int notches)
@@ -60,6 +68,15 @@ public static class Win32InputController
         if (!NativeMethods.SetCursorPos(x, y))
         {
             throw new Win32Exception(Marshal.GetLastWin32Error(), $"SetCursorPos({x}, {y}) failed.");
+        }
+
+        // Mixed-DPI multi-monitor transitions can land on the wrong pixel on the first SetCursorPos call.
+        if (NativeMethods.GetCursorPos(out NativePoint actual) && (actual.X != x || actual.Y != y))
+        {
+            if (!NativeMethods.SetCursorPos(x, y))
+            {
+                throw new Win32Exception(Marshal.GetLastWin32Error(), $"Second SetCursorPos({x}, {y}) failed.");
+            }
         }
     }
 
