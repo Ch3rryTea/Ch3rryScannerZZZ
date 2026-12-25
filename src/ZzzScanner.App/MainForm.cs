@@ -314,6 +314,35 @@ public sealed class MainForm : Form
         base.WndProc(ref m);
     }
 
+    protected override void OnHandleDestroyed(EventArgs e)
+    {
+        if (_pauseAutoHotkey is not null)
+        {
+            _pauseAutoHotkey.Dispose();
+            _pauseAutoHotkey = null;
+        }
+
+        base.OnHandleDestroyed(e);
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+
+        if (_activeCoordinator is not null &&
+            _activeCoordinator.State == AutoScanState.Running &&
+            _pauseAutoHotkey is null &&
+            !IsDisposed &&
+            !Disposing)
+        {
+            _pauseAutoHotkey = new GlobalHotkey(Handle, PauseAutoHotkeyId, Keys.Escape);
+            if (!_pauseAutoHotkey.Register())
+            {
+                _logger.Warn($"Could not re-register Esc hotkey after handle recreation (Win32 error {_pauseAutoHotkey.LastWin32Error}).");
+            }
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -1097,7 +1126,7 @@ public sealed class MainForm : Form
             _pauseAutoHotkey = new GlobalHotkey(Handle, PauseAutoHotkeyId, Keys.Escape);
             if (!_pauseAutoHotkey.Register())
             {
-                _logger.Warn("Could not register Esc hotkey for auto-scan pause.");
+                _logger.Warn($"Could not register Esc hotkey for auto-scan pause (Win32 error {_pauseAutoHotkey.LastWin32Error}).");
             }
 
             SetControlsForAutoScan(isActive: true);
@@ -1312,7 +1341,7 @@ public sealed class MainForm : Form
 
         if (_pauseAutoHotkey is not null && !_pauseAutoHotkey.Register())
         {
-            _logger.Warn("Could not re-register Esc hotkey when resuming auto-scan.");
+            _logger.Warn($"Could not re-register Esc hotkey when resuming auto-scan (Win32 error {_pauseAutoHotkey.LastWin32Error}).");
         }
 
         _activeCoordinator.Resume();

@@ -1,3 +1,5 @@
+using System.Runtime.InteropServices;
+
 namespace ZzzScanner.Platform.Windows;
 
 public sealed class GlobalHotkey : IDisposable
@@ -25,16 +27,20 @@ public sealed class GlobalHotkey : IDisposable
 
     public int Id { get; }
 
+    public int LastWin32Error { get; private set; }
+
     public bool Register()
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         if (_registered)
         {
+            LastWin32Error = 0;
             return true;
         }
 
         _registered = NativeMethods.RegisterHotKey(_windowHandle, Id, 0, _virtualKey);
+        LastWin32Error = _registered ? 0 : Marshal.GetLastWin32Error();
         return _registered;
     }
 
@@ -45,7 +51,8 @@ public sealed class GlobalHotkey : IDisposable
             return;
         }
 
-        _ = NativeMethods.UnregisterHotKey(_windowHandle, Id);
+        bool unregistered = NativeMethods.UnregisterHotKey(_windowHandle, Id);
+        LastWin32Error = unregistered ? 0 : Marshal.GetLastWin32Error();
         _registered = false;
     }
 

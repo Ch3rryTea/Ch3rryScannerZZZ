@@ -65,4 +65,39 @@ public sealed class GameWindowTrackerTests
         Assert.False(ok);
         Assert.Equal(Rectangle.Empty, bounds);
     }
+
+    [Fact]
+    public void SelectBestGameWindowHandle_PrefersExactTitleAndFallsBackToLocalizedTitle()
+    {
+        IntPtr exact = GameWindowTracker.SelectBestGameWindowHandle(
+        [
+            (new IntPtr(101), "绝区零"),
+            (new IntPtr(202), GameWindowTracker.DefaultWindowTitle),
+        ]);
+        Assert.Equal(new IntPtr(202), exact);
+
+        IntPtr localized = GameWindowTracker.SelectBestGameWindowHandle(
+        [
+            (IntPtr.Zero, string.Empty),
+            (new IntPtr(303), "ゼンレスゾーンゼロ"),
+        ]);
+        Assert.Equal(new IntPtr(303), localized);
+
+        IntPtr none = GameWindowTracker.SelectBestGameWindowHandle([]);
+        Assert.Equal(IntPtr.Zero, none);
+    }
+
+    [Fact]
+    public void GlobalHotkey_ValidatesArgumentsAndIsIdempotentOnUnregisterAndDispose()
+    {
+        Assert.Throws<ArgumentException>(() => new GlobalHotkey(IntPtr.Zero, 1, System.Windows.Forms.Keys.Escape));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalHotkey(new IntPtr(1234), 0, System.Windows.Forms.Keys.Escape));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new GlobalHotkey(new IntPtr(1234), -5, System.Windows.Forms.Keys.Escape));
+
+        var hotkey = new GlobalHotkey(new IntPtr(1234), 2, System.Windows.Forms.Keys.Escape);
+        hotkey.Unregister();
+        hotkey.Dispose();
+        hotkey.Dispose();
+        Assert.Throws<ObjectDisposedException>(() => hotkey.Register());
+    }
 }
