@@ -306,9 +306,7 @@ public sealed class MainForm : Form
             _nextAllowedHotkeyUtc = DateTime.UtcNow.AddMilliseconds(200);
             if (_activeCoordinator is not null && _activeCoordinator.State == AutoScanState.Running)
             {
-                _activeCoordinator.Pause();
-                UpdateAutoButtonsForState(AutoScanState.Paused);
-                _logger.Info("Auto-scan paused via Esc hotkey.");
+                PauseAutoScan("Auto-scan paused via Esc hotkey.");
             }
         }
 
@@ -501,9 +499,7 @@ public sealed class MainForm : Form
     {
         if (_activeCoordinator is not null && _activeCoordinator.State == AutoScanState.Running)
         {
-            _activeCoordinator.Pause();
-            UpdateAutoButtonsForState(AutoScanState.Paused);
-            _logger.Info("Auto-scan paused because scanner window regained focus.");
+            PauseAutoScan("Auto-scan paused because scanner window regained focus.");
         }
     }
 
@@ -1061,7 +1057,7 @@ public sealed class MainForm : Form
                 WorkerCount: workerCount,
                 SaveDebugImages: settings.SaveDebugImages);
 
-            var captureAdapter = new Win32AutoScanCaptureAdapter(_windowTracker, _debugImagesDirectory, _logger);
+            var captureAdapter = new Win32AutoScanCaptureAdapter(_windowTracker, _savedScreenGameArea, _debugImagesDirectory, _logger);
             var workerFactory = new TesseractOcrWorkerFactory(_tessdataDirectory, _catalog);
             var coordinator = new AutoScanCoordinator(captureAdapter, workerFactory);
             _activeCoordinator = coordinator;
@@ -1249,16 +1245,42 @@ public sealed class MainForm : Form
 
         if (_activeCoordinator.State == AutoScanState.Running)
         {
-            _activeCoordinator.Pause();
-            UpdateAutoButtonsForState(AutoScanState.Paused);
-            _logger.Info("Auto-scan paused.");
+            PauseAutoScan("Auto-scan paused.");
         }
         else if (_activeCoordinator.State == AutoScanState.Paused)
         {
-            _activeCoordinator.Resume();
-            UpdateAutoButtonsForState(AutoScanState.Running);
-            _logger.Info("Auto-scan resumed.");
+            ResumeAutoScan();
         }
+    }
+
+    private void PauseAutoScan(string logMessage)
+    {
+        if (_activeCoordinator is null || _activeCoordinator.State != AutoScanState.Running)
+        {
+            return;
+        }
+
+        _activeCoordinator.Pause();
+        _pauseAutoHotkey?.Unregister();
+        UpdateAutoButtonsForState(AutoScanState.Paused);
+        _logger.Info(logMessage);
+    }
+
+    private void ResumeAutoScan()
+    {
+        if (_activeCoordinator is null || _activeCoordinator.State != AutoScanState.Paused)
+        {
+            return;
+        }
+
+        if (_pauseAutoHotkey is not null && !_pauseAutoHotkey.Register())
+        {
+            _logger.Warn("Could not re-register Esc hotkey when resuming auto-scan.");
+        }
+
+        _activeCoordinator.Resume();
+        UpdateAutoButtonsForState(AutoScanState.Running);
+        _logger.Info("Auto-scan resumed.");
     }
 
     private void OnStopHardClick(object? sender, EventArgs e)

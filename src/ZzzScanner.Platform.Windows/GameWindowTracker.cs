@@ -4,16 +4,34 @@ using System.Security.Principal;
 
 namespace ZzzScanner.Platform.Windows;
 
-public sealed class GameWindowTracker
+public interface IGameWindowTracker
+{
+    bool Enabled { get; set; }
+
+    bool IsGameWindowValid();
+
+    bool BringGameToFront();
+
+    bool? IsGameFocused();
+
+    bool TryGetGameBounds(out Rectangle bounds);
+}
+
+public sealed class GameWindowTracker : IGameWindowTracker
 {
     public const string DefaultProcessName = "ZenlessZoneZero";
     public const string DefaultWindowTitle = "ZenlessZoneZero";
 
     private IntPtr _gameHandle = IntPtr.Zero;
+    private bool _enabled = true;
 
-    public bool Enabled { get; set; } = true;
+    public bool Enabled
+    {
+        get => Volatile.Read(ref _enabled);
+        set => Volatile.Write(ref _enabled, value);
+    }
 
-    public bool HasGameHandle => _gameHandle != IntPtr.Zero;
+    public bool HasGameHandle => Volatile.Read(ref _gameHandle) != IntPtr.Zero;
 
     public static bool IsAdministrator()
     {
@@ -22,11 +40,15 @@ public sealed class GameWindowTracker
         return principal.IsInRole(WindowsBuiltInRole.Administrator);
     }
 
-    public bool IsGameWindowValid() => _gameHandle != IntPtr.Zero && NativeMethods.IsWindow(_gameHandle);
+    public bool IsGameWindowValid()
+    {
+        IntPtr handle = Volatile.Read(ref _gameHandle);
+        return handle != IntPtr.Zero && NativeMethods.IsWindow(handle);
+    }
 
     public bool TryAttachGameProcess()
     {
-        _gameHandle = IntPtr.Zero;
+        Volatile.Write(ref _gameHandle, IntPtr.Zero);
 
         if (!Enabled || !IsAdministrator())
         {
@@ -43,7 +65,7 @@ public sealed class GameWindowTracker
                     if (string.Equals(proc.MainWindowTitle, DefaultWindowTitle, StringComparison.Ordinal) &&
                         proc.MainWindowHandle != IntPtr.Zero)
                     {
-                        _gameHandle = proc.MainWindowHandle;
+                        Volatile.Write(ref _gameHandle, proc.MainWindowHandle);
                         return true;
                     }
                 }
@@ -68,20 +90,22 @@ public sealed class GameWindowTracker
         return false;
     }
 
-    public void BringGameToFront()
+    public bool BringGameToFront()
     {
-        if (!Enabled || !IsGameWindowValid())
+        IntPtr handle = Volatile.Read(ref _gameHandle);
+        if (!Enabled || handle == IntPtr.Zero || !NativeMethods.IsWindow(handle))
         {
-            return;
+            return false;
         }
 
-        if (NativeMethods.IsIconic(_gameHandle))
+        if (NativeMethods.IsIconic(handle))
         {
-            _ = NativeMethods.ShowWindow(_gameHandle, NativeMethods.SwRestore);
+            _ = NativeMethods.ShowWindow(handle, NativeMethods.SwRestore);
         }
 
-        _ = NativeMethods.SetForegroundWindow(_gameHandle);
+        bool focused = NativeMethods.SetForegroundWindow(handle);
         Thread.Sleep(100);
+        return focused || NativeMethods.GetForegroundWindow() == handle;
     }
 
     public static void BringWindowToFront(IntPtr windowHandle)
@@ -96,31 +120,55 @@ public sealed class GameWindowTracker
 
     public bool? IsGameFocused()
     {
-        if (!Enabled || !IsGameWindowValid())
+        IntPtr handle = Volatile.Read(ref _gameHandle);
+        if (!Enabled || handle == IntPtr.Zero || !NativeMethods.IsWindow(handle))
         {
             return null;
         }
 
         IntPtr foreground = NativeMethods.GetForegroundWindow();
-        return foreground != IntPtr.Zero && foreground == _gameHandle;
+        return foreground != IntPtr.Zero && foreground == handle;
     }
 
     public bool TryGetGameBounds(out Rectangle bounds)
     {
         bounds = Rectangle.Empty;
-        if (!Enabled || !IsGameWindowValid())
+        IntPtr handle = Volatile.Read(ref _gameHandle);
+        if (!Enabled || handle == IntPtr.Zero || !NativeMethods.IsWindow(handle))
         {
             return false;
         }
 
-        bool hasWindowRect = NativeMethods.GetWindowRect(_gameHandle, out NativeRect windowRect);
-        bool hasClientRect = NativeMethods.GetClientRect(_gameHandle, out NativeRect clientRect);
-        if (!hasWindowRect || !hasClientRect)
+        if (!NativeMethods.GetClientRect(handle, out NativeRect clientRect))
         {
             return false;
         }
 
-        return TryCalculateClientBounds(windowRect, clientRect, out bounds);
+        var origin = new NativePoint { X = clientRect.Left, Y = clientRect.Top };
+        if (!NativeMethods.ClientToScreen(handle, ref origin))
+        {
+            return false;
+        }
+
+        return TryCalculateClientBoundsFromOrigin(new Point(origin.X, origin.Y), clientRect, out bounds);
+    }
+
+    public static bool TryCalculateClientBoundsFromOrigin(
+        Point clientOrigin,
+        NativeRect clientRect,
+        out Rectangle bounds)
+    {
+        int gameWidth = clientRect.Right - clientRect.Left;
+        int gameHeight = clientRect.Bottom - clientRect.Top;
+
+        if (gameWidth <= 0 || gameHeight <= 0)
+        {
+            bounds = Rectangle.Empty;
+            return false;
+        }
+
+        bounds = new Rectangle(clientOrigin.X, clientOrigin.Y, gameWidth, gameHeight);
+        return true;
     }
 
     public static bool TryCalculateClientBounds(

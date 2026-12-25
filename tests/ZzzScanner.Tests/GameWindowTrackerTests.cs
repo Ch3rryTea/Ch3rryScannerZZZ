@@ -41,4 +41,28 @@ public sealed class GameWindowTrackerTests
         Assert.False(ok);
         Assert.Equal(Rectangle.Empty, bounds);
     }
+
+    [Fact]
+    public void TryCalculateClientBoundsFromOrigin_MultiMonitorOrigin_ReturnsExactClientArea()
+    {
+        var clientOrigin = new Point(-1820, 42);
+        var clientRect = new NativeRect(Left: 0, Top: 0, Right: 1920, Bottom: 1080);
+
+        bool ok = GameWindowTracker.TryCalculateClientBoundsFromOrigin(clientOrigin, clientRect, out Rectangle bounds);
+
+        Assert.True(ok);
+        Assert.Equal(new Rectangle(-1820, 42, 1920, 1080), bounds);
+    }
+
+    [Fact]
+    public void TryCalculateClientBoundsFromOrigin_ZeroSizeClient_ReturnsFalse()
+    {
+        var clientOrigin = new Point(100, 100);
+        var clientRect = new NativeRect(Left: 0, Top: 0, Right: 0, Bottom: 1080);
+
+        bool ok = GameWindowTracker.TryCalculateClientBoundsFromOrigin(clientOrigin, clientRect, out Rectangle bounds);
+
+        Assert.False(ok);
+        Assert.Equal(Rectangle.Empty, bounds);
+    }
 }

@@ -23,4 +23,8 @@
   <ItemGroup>
     <EmbeddedResource Include="..\..\assets\Ch3rryScanner.ico" LogicalName="ZzzScanner.App.Ch3rryScanner.ico" />
   </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZzzScanner.Tests" />
+  </ItemGroup>
 </Project>

@@ -431,7 +431,7 @@ public sealed class AutoScanCoordinator
                 break;
             }
 
-            report("Paused. Click Resume (Esc) or Stop Now.");
+            report("Paused. Click Resume or Stop Now.");
             await waitTask.WaitAsync(hardCt).ConfigureAwait(false);
         }
 

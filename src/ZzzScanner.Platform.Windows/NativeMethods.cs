@@ -6,6 +6,13 @@ namespace ZzzScanner.Platform.Windows;
 public readonly record struct NativeRect(int Left, int Top, int Right, int Bottom);
 
 [StructLayout(LayoutKind.Sequential)]
+internal struct NativePoint
+{
+    public int X;
+    public int Y;
+}
+
+[StructLayout(LayoutKind.Sequential)]
 internal struct NativeMouseInput
 {
     public int Dx;
@@ -67,6 +74,11 @@ internal static partial class NativeMethods
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     [return: MarshalAs(UnmanagedType.Bool)]
     internal static partial bool GetClientRect(IntPtr hWnd, out NativeRect lpRect);
+
+    [LibraryImport("user32.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static partial bool ClientToScreen(IntPtr hWnd, ref NativePoint lpPoint);
 
     [LibraryImport("user32.dll", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]

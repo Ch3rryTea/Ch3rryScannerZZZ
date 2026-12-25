@@ -38,39 +38,69 @@ internal sealed class BitmapCapturedFrame : ICapturedFrame
 
 internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
 {
-    private readonly GameWindowTracker _windowTracker;
+    private readonly IGameWindowTracker _windowTracker;
+    private readonly Rectangle _expectedGameBounds;
     private readonly string _debugImagesDirectory;
     private readonly FileLogger _logger;
+    private readonly Action<int, int> _moveCursorAction;
+    private readonly Action<int, int> _leftClickAction;
+    private readonly Action<int, int, int> _scrollVerticalAction;
     private int _failedCounter;
 
     public Win32AutoScanCaptureAdapter(
-        GameWindowTracker windowTracker,
+        IGameWindowTracker windowTracker,
+        Rectangle expectedGameBounds,
         string debugImagesDirectory,
-        FileLogger logger)
+        FileLogger logger,
+        Action<int, int>? moveCursorAction = null,
+        Action<int, int>? leftClickAction = null,
+        Action<int, int, int>? scrollVerticalAction = null)
     {
         ArgumentNullException.ThrowIfNull(windowTracker);
         ArgumentException.ThrowIfNullOrWhiteSpace(debugImagesDirectory);
         ArgumentNullException.ThrowIfNull(logger);
 
         _windowTracker = windowTracker;
+        _expectedGameBounds = expectedGameBounds;
         _debugImagesDirectory = debugImagesDirectory;
         _logger = logger;
+        _moveCursorAction = moveCursorAction ?? Win32InputController.MoveCursor;
+        _leftClickAction = leftClickAction ?? Win32InputController.LeftClickAt;
+        _scrollVerticalAction = scrollVerticalAction ?? Win32InputController.ScrollVerticalAt;
     }
 
-    public void BringGameToFront() => _windowTracker.BringGameToFront();
+    public void BringGameToFront()
+    {
+        if (!_windowTracker.Enabled)
+        {
+            return;
+        }
 
-    public void MoveCursor(GridPoint point) => Win32InputController.MoveCursor(point.X, point.Y);
+        if (!_windowTracker.BringGameToFront())
+        {
+            throw new InvalidOperationException(
+                "Could not focus Zenless Zone Zero window. Auto-scan stopped to avoid clicking other windows.");
+        }
+
+        EnsureGameReadyForInput();
+    }
+
+    public void MoveCursor(GridPoint point)
+    {
+        EnsureGameReadyForInput();
+        _moveCursorAction(point.X, point.Y);
+    }
 
     public void LeftClick(GridPoint point)
     {
-        EnsureGameFocusedForInput();
-        Win32InputController.LeftClickAt(point.X, point.Y);
+        EnsureGameReadyForInput();
+        _leftClickAction(point.X, point.Y);
     }
 
     public void ScrollVertical(GridPoint point, int notches)
     {
-        EnsureGameFocusedForInput();
-        Win32InputController.ScrollVerticalAt(point.X, point.Y, notches);
+        EnsureGameReadyForInput();
+        _scrollVerticalAction(point.X, point.Y, notches);
     }
 
     public IReadOnlyList<IReadOnlyList<GridPoint>> CaptureAndDetectGrid(GridRect gridArea)
@@ -91,19 +121,18 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
     public ICapturedFrame? TryCaptureDiscCard(GridRect discArea, bool saveDebugImage)
     {
         var rect = new Rectangle(discArea.X, discArea.Y, discArea.Width, discArea.Height);
-        string? debugPath = saveDebugImage
-            ? Path.Combine(
-                _debugImagesDirectory,
-                $"zzz_auto_card_{DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture)}.png")
-            : null;
-
-        Bitmap bitmap = Win32ScreenCapture.CaptureRegion(rect, debugPath);
+        Bitmap bitmap = Win32ScreenCapture.CaptureRegion(rect);
         try
         {
             if (!DiscFrameHasher.HasFadeCompleted(bitmap))
             {
                 bitmap.Dispose();
                 return null;
+            }
+
+            if (saveDebugImage)
+            {
+                TrySaveDebugAutoCard(bitmap);
             }
 
             string hash = DiscFrameHasher.ComputeNormalizedHash(bitmap);
@@ -146,7 +175,30 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
         }
     }
 
-    private void EnsureGameFocusedForInput()
+    private void TrySaveDebugAutoCard(Bitmap bitmap)
+    {
+        try
+        {
+            Directory.CreateDirectory(_debugImagesDirectory);
+            string timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd_HH-mm-ss-fff", CultureInfo.InvariantCulture);
+            string path = Path.Combine(_debugImagesDirectory, $"zzz_auto_card_{timestamp}.png");
+            bitmap.Save(path, ImageFormat.Png);
+        }
+        catch (IOException ex)
+        {
+            _logger.Warn($"Failed to save auto-scan debug image: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.Warn($"Access denied saving auto-scan debug image: {ex.Message}");
+        }
+        catch (ExternalException ex)
+        {
+            _logger.Warn($"GDI+ error saving auto-scan debug image: {ex.Message}");
+        }
+    }
+
+    private void EnsureGameReadyForInput()
     {
         if (!_windowTracker.Enabled)
         {
@@ -163,6 +215,21 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
         {
             throw new InvalidOperationException(
                 "Zenless Zone Zero lost focus during auto-scan. Auto-scan stopped to avoid clicking other windows.");
+        }
+
+        if (_expectedGameBounds != Rectangle.Empty)
+        {
+            if (!_windowTracker.TryGetGameBounds(out Rectangle currentBounds))
+            {
+                throw new InvalidOperationException(
+                    "Could not read Zenless Zone Zero window bounds during auto-scan (the game may be minimized). Auto-scan stopped.");
+            }
+
+            if (currentBounds != _expectedGameBounds)
+            {
+                throw new InvalidOperationException(
+                    "Zenless Zone Zero window moved or resized during auto-scan. Re-run 'Prepare Auto Scan' before starting again.");
+            }
         }
     }
 }
