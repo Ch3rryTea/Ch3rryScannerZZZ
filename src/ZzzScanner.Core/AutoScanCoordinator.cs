@@ -478,7 +478,6 @@ public sealed class AutoScanCoordinator
             gridArea.X + (gridArea.Width / 2),
             gridArea.Y + (gridArea.Height / 2));
 
-        var enqueuedHashes = new HashSet<string>(StringComparer.Ordinal);
         string? lastRowHash = null;
         string? prevFirstHash = null;
         string? prevSecondHash = null;
@@ -542,7 +541,14 @@ public sealed class AutoScanCoordinator
                 }
                 else if (currRowNum == rowCount - 1 && rowCount != 1)
                 {
-                    TrimTrailingDuplicateFrames(rowFrames);
+                    if (string.Equals(thisRowHash, lastRowHash, StringComparison.Ordinal))
+                    {
+                        enqueue = false;
+                    }
+                    else
+                    {
+                        TrimTrailingDuplicateFrames(rowFrames);
+                    }
                 }
 
                 if (enqueue)
@@ -551,23 +557,16 @@ public sealed class AutoScanCoordinator
                     {
                         ICapturedFrame frame = rowFrames[i];
                         rowFrames[i] = null!;
-                        if (enqueuedHashes.Add(frame.Hash))
+                        try
                         {
-                            try
-                            {
-                                await writer.WriteAsync(frame, hardCt).ConfigureAwait(false);
-                                onCaptured();
-                                report($"Captured row {currRowNum + 1}/{rowCount}...");
-                            }
-                            catch
-                            {
-                                frame.Dispose();
-                                throw;
-                            }
+                            await writer.WriteAsync(frame, hardCt).ConfigureAwait(false);
+                            onCaptured();
+                            report($"Captured row {currRowNum + 1}/{rowCount}...");
                         }
-                        else
+                        catch
                         {
                             frame.Dispose();
+                            throw;
                         }
                     }
                 }

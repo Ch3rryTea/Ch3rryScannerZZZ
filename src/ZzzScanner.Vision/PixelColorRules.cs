@@ -3,7 +3,7 @@ namespace ZzzScanner.Vision;
 public static class PixelColorRules
 {
     public static bool IsPerfectBlack(ReadOnlySpan<byte> bgra) =>
-        bgra[0] == 0 && bgra[1] == 0 && bgra[2] == 0;
+        bgra[0] == 0 && bgra[1] == 0 && bgra[2] == 0 && bgra[3] > 0;
 
     public static bool IsPerfectWhite(ReadOnlySpan<byte> bgra) =>
         bgra[0] == 255 && bgra[1] == 255 && bgra[2] == 255;

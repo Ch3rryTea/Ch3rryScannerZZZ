@@ -317,6 +317,32 @@ public sealed class AutoScanCoordinatorTests
         Assert.Null(ex);
     }
 
+    [Fact]
+    public async Task RunAsync_IdenticalDiscsInInventory_PreservesAllIdenticalDiscs()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "IDENTICAL_LV0",
+                    [new GridPoint(200, 100)] = "IDENTICAL_LV0",
+                    [new GridPoint(100, 200)] = "OTHER_DISC",
+                    [new GridPoint(200, 200)] = "IDENTICAL_LV0",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.Equal(4, result.CapturedCount);
+        Assert.Equal(4, result.Discs.Count);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;

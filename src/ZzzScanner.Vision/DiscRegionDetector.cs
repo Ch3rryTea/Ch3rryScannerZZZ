@@ -51,16 +51,20 @@ public static class DiscRegionDetector
     {
         ArgumentNullException.ThrowIfNull(fullImage);
 
-        if (gameArea.Width <= 1 || gameArea.Height <= 1)
+        Rectangle imageBounds = new(0, 0, fullImage.Width, fullImage.Height);
+        Rectangle clampedGameArea = Rectangle.Intersect(gameArea, imageBounds);
+        if (clampedGameArea.Width <= 1 || clampedGameArea.Height <= 1)
         {
-            throw new ArgumentOutOfRangeException(nameof(gameArea), "Game area must have positive dimensions.");
+            throw new ArgumentOutOfRangeException(
+                nameof(gameArea),
+                "Game area must intersect image bounds with positive dimensions.");
         }
 
         Rectangle searchArea = new(
-            gameArea.X + (gameArea.Width / 2),
-            gameArea.Y,
-            gameArea.Width / 2,
-            gameArea.Height);
+            clampedGameArea.X + (clampedGameArea.Width / 2),
+            clampedGameArea.Y,
+            clampedGameArea.Width / 2,
+            clampedGameArea.Height);
 
         using var panelImage = new Bitmap(searchArea.Width, searchArea.Height, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(panelImage))
@@ -82,7 +86,18 @@ public static class DiscRegionDetector
         {
             stride = Math.Abs(imgData.Stride);
             imgBytes = new byte[stride * panelHeight];
-            Marshal.Copy(imgData.Scan0, imgBytes, 0, imgBytes.Length);
+            if (imgData.Stride >= 0)
+            {
+                Marshal.Copy(imgData.Scan0, imgBytes, 0, imgBytes.Length);
+            }
+            else
+            {
+                for (int y = 0; y < panelHeight; y++)
+                {
+                    IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
+                    Marshal.Copy(rowPtr, imgBytes, y * stride, stride);
+                }
+            }
         }
         finally
         {

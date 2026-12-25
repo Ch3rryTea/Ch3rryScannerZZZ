@@ -68,6 +68,8 @@ public sealed class TesseractDiscOcr : IDisposable
                 img,
                 top,
                 bottom,
+                0,
+                img.Width,
                 _catalog.DiscSets,
                 prevRaw);
 
@@ -102,6 +104,8 @@ public sealed class TesseractDiscOcr : IDisposable
                 img,
                 top,
                 bottom,
+                0,
+                img.Width,
                 _catalog.DiscLevels,
                 string.Empty);
 
@@ -118,9 +122,8 @@ public sealed class TesseractDiscOcr : IDisposable
             return new Disc(detectedSlot, detectedLevel, null, detectedSubs);
         }
 
-        int splitX = (int)(img.Width * 0.75);
-        using Bitmap leftMasked = CreateMaskedCopy(img, new Rectangle(splitX, 0, img.Width - splitX, img.Height));
-        using Bitmap rightMasked = CreateMaskedCopy(img, new Rectangle(0, 0, splitX, img.Height));
+        int splitX = Math.Clamp((int)(img.Width * 0.75), 1, Math.Max(1, img.Width - 1));
+        int rightWidth = Math.Max(1, img.Width - splitX);
 
         // 3. Main stat
         if (_catalog.MainStatsBySlot.TryGetValue(detectedSlot.Value.Slot, out IReadOnlyList<NormalizedCandidate<DiscMainStat>>? mainCandidates))
@@ -129,13 +132,15 @@ public sealed class TesseractDiscOcr : IDisposable
             {
                 (int top, int bottom) = expandedRows[rowIndex];
                 (FuzzyMatchResult<DiscMainStat> match, string rawText) = OcrRow(
-                    leftMasked,
+                    img,
                     top,
                     bottom,
+                    0,
+                    splitX,
                     mainCandidates,
                     string.Empty);
 
-                if (match.Found && rawText.Length > 0)
+                if (IsAcceptableMainStatMatch(match, rawText))
                 {
                     detectedMain = match.Match;
                     rowIndex++;
@@ -150,14 +155,21 @@ public sealed class TesseractDiscOcr : IDisposable
             for (; rowIndex < expandedRows.Count; rowIndex++)
             {
                 (int top, int bottom) = expandedRows[rowIndex];
-                (_, string statNameRaw) = OcrRow(leftMasked, top, bottom, subCandidates, string.Empty);
+                string statNameRaw = OcrRowText(img, top, bottom, 0, splitX, string.Empty);
 
                 FuzzyMatchResult<DiscSubStat> subMatch;
                 string combinedRaw;
                 _engine.SetVariable(WhitelistVariable, SubstatValueWhitelist);
                 try
                 {
-                    (subMatch, combinedRaw) = OcrRow(rightMasked, top, bottom, subCandidates, statNameRaw);
+                    (subMatch, combinedRaw) = OcrRow(
+                        img,
+                        top,
+                        bottom,
+                        splitX,
+                        rightWidth,
+                        subCandidates,
+                        statNameRaw);
                 }
                 finally
                 {
@@ -191,6 +203,17 @@ public sealed class TesseractDiscOcr : IDisposable
 
         _engine.Dispose();
         _disposed = true;
+    }
+
+    internal static bool IsAcceptableMainStatMatch(FuzzyMatchResult<DiscMainStat> match, string rawText)
+    {
+        if (!match.Found || string.IsNullOrEmpty(rawText))
+        {
+            return false;
+        }
+
+        int maxAllowedDistance = Math.Min(4, Math.Max(1, match.MatchedText.Length / 3));
+        return match.Distance <= maxAllowedDistance;
     }
 
     internal static List<(int Top, int Bottom)> SegmentTextRows(IReadOnlyList<int> rowInkCounts, int height)
@@ -243,45 +266,6 @@ public sealed class TesseractDiscOcr : IDisposable
         return expanded;
     }
 
-    private (FuzzyMatchResult<T> Match, string RawText) OcrRow<T>(
-        Bitmap image,
-        int start,
-        int stop,
-        IReadOnlyList<NormalizedCandidate<T>> candidates,
-        string previousRaw)
-        where T : struct, IParsableData
-    {
-        int rowHeight = Math.Max(1, stop - start);
-        using var scanArea = new Bitmap(image.Width, rowHeight, PixelFormat.Format32bppArgb);
-        using (var graphics = Graphics.FromImage(scanArea))
-        {
-            var sourceRect = new Rectangle(0, start, image.Width, rowHeight);
-            graphics.DrawImage(image, 0, 0, sourceRect, GraphicsUnit.Pixel);
-        }
-
-        scanArea.SetResolution(96, 96);
-
-        var rawBuilder = new StringBuilder(previousRaw);
-        using (Page page = _engine.Process(scanArea, PageSegMode.SingleBlock))
-        using (ResultIterator iterator = page.GetIterator())
-        {
-            iterator.Begin();
-            do
-            {
-                string? lineText = iterator.GetText(PageIteratorLevel.TextLine);
-                if (!string.IsNullOrEmpty(lineText))
-                {
-                    rawBuilder.Append(lineText);
-                }
-            }
-            while (iterator.Next(PageIteratorLevel.TextLine));
-        }
-
-        string cleaned = StripWhitespace(rawBuilder.ToString());
-        FuzzyMatchResult<T> match = FuzzyMatcher.FindClosestMatch(cleaned, candidates);
-        return (match, cleaned);
-    }
-
     internal char ReadWrappedSlotDigit(Bitmap image, int rowTop, int rowBottom)
     {
         int rowHeight = rowBottom - rowTop;
@@ -291,6 +275,7 @@ public sealed class TesseractDiscOcr : IDisposable
         using var slotArea = new Bitmap(image.Width, slotHeight, PixelFormat.Format32bppArgb);
         using (var graphics = Graphics.FromImage(slotArea))
         {
+            graphics.Clear(Color.White);
             graphics.DrawImage(image, 0, 0, new Rectangle(0, slotTop, image.Width, slotHeight), GraphicsUnit.Pixel);
         }
 
@@ -319,26 +304,60 @@ public sealed class TesseractDiscOcr : IDisposable
         return '\0';
     }
 
-    private static Bitmap CreateMaskedCopy(Bitmap source, Rectangle whiteoutRect)
+    private (FuzzyMatchResult<T> Match, string RawText) OcrRow<T>(
+        Bitmap image,
+        int start,
+        int stop,
+        int xStart,
+        int cropWidth,
+        IReadOnlyList<NormalizedCandidate<T>> candidates,
+        string previousRaw)
+        where T : struct, IParsableData
     {
-        Bitmap? copy = null;
-        try
-        {
-            copy = new Bitmap(source.Width, source.Height, PixelFormat.Format32bppArgb);
-            using (var graphics = Graphics.FromImage(copy))
-            {
-                graphics.DrawImage(source, 0, 0, source.Width, source.Height);
-                graphics.FillRectangle(Brushes.White, whiteoutRect);
-            }
+        string cleaned = OcrRowText(image, start, stop, xStart, cropWidth, previousRaw);
+        FuzzyMatchResult<T> match = FuzzyMatcher.FindClosestMatch(cleaned, candidates);
+        return (match, cleaned);
+    }
 
-            Bitmap result = copy;
-            copy = null;
-            return result;
-        }
-        finally
+    private string OcrRowText(
+        Bitmap image,
+        int start,
+        int stop,
+        int xStart,
+        int cropWidth,
+        string previousRaw)
+    {
+        int rowHeight = Math.Max(1, stop - start);
+        int safeX = Math.Clamp(xStart, 0, Math.Max(0, image.Width - 1));
+        int safeWidth = Math.Clamp(cropWidth, 1, Math.Max(1, image.Width - safeX));
+
+        using var scanArea = new Bitmap(safeWidth, rowHeight, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(scanArea))
         {
-            copy?.Dispose();
+            graphics.Clear(Color.White);
+            var sourceRect = new Rectangle(safeX, start, safeWidth, rowHeight);
+            graphics.DrawImage(image, 0, 0, sourceRect, GraphicsUnit.Pixel);
         }
+
+        scanArea.SetResolution(96, 96);
+
+        var rawBuilder = new StringBuilder(previousRaw);
+        using (Page page = _engine.Process(scanArea, PageSegMode.SingleBlock))
+        using (ResultIterator iterator = page.GetIterator())
+        {
+            iterator.Begin();
+            do
+            {
+                string? lineText = iterator.GetText(PageIteratorLevel.TextLine);
+                if (!string.IsNullOrEmpty(lineText))
+                {
+                    rawBuilder.Append(lineText);
+                }
+            }
+            while (iterator.Next(PageIteratorLevel.TextLine));
+        }
+
+        return StripWhitespace(rawBuilder.ToString());
     }
 
     private static string StripWhitespace(string input)
