@@ -357,6 +357,19 @@ public sealed class TesseractDiscOcrTests
         Assert.Equal(1, result.Disc.SetAndSlot.Value.Slot);
     }
 
+    [Fact]
+    public void ScanDiscCard_PreCancelledToken_ThrowsOperationCanceledExceptionImmediately()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+        using var bitmap = new Bitmap(ScreenshotPath("bloodwing_nocturne_s15_slot1.png"));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        Assert.Throws<OperationCanceledException>(() => pipeline.ScanDiscCard(bitmap, cancellationToken: cts.Token));
+    }
+
     private static string IntroduceSingleCharNoise(string text)
     {
         char replacement = text[0] == 'Q' ? 'X' : 'Q';

@@ -20,9 +20,13 @@ public sealed class DiscOcrPipeline
         _ocr = ocr;
     }
 
-    public DiscScanResult ScanDiscCard(Bitmap cardImage, bool preferUpscale = true)
+    public DiscScanResult ScanDiscCard(
+        Bitmap cardImage,
+        bool preferUpscale = true,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(cardImage);
+        cancellationToken.ThrowIfCancellationRequested();
 
         var diagnostics = new List<string>();
         CardDimensionValidation dimensionCheck = DiscRegionDetector.ValidateCardDimensions(
@@ -63,8 +67,9 @@ public sealed class DiscOcrPipeline
 
         foreach ((Rectangle rect, bool upscale, string label) in passes)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             using FilteredDiscImage filtered = DiscImagePreprocessor.FilterDiscCard(cardImage, rect, upscale);
-            Disc candidate = _ocr.ReadDisc(filtered);
+            Disc candidate = _ocr.ReadDisc(filtered, cancellationToken);
             DiscValidationResult validation = DiscValidator.Validate(candidate);
 
             if (validation.IsValid)

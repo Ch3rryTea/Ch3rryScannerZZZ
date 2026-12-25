@@ -37,10 +37,11 @@ public sealed class TesseractDiscOcr : IDisposable
         };
     }
 
-    public Disc ReadDisc(FilteredDiscImage filtered)
+    public Disc ReadDisc(FilteredDiscImage filtered, CancellationToken cancellationToken = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         ArgumentNullException.ThrowIfNull(filtered);
+        cancellationToken.ThrowIfCancellationRequested();
 
         Bitmap img = filtered.Image;
         List<(int Top, int Bottom)> textRows = SegmentTextRows(filtered.RowInkCounts, img.Height);
@@ -63,6 +64,7 @@ public sealed class TesseractDiscOcr : IDisposable
         // 1. Set and slot
         for (; rowIndex < expandedRows.Count; rowIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             (int top, int bottom) = expandedRows[rowIndex];
             string currentText = OcrRowText(img, top, bottom, 0, img.Width, string.Empty);
             string combinedText = prevRowText.Length > 0 ? prevRowText + currentText : currentText;
@@ -111,6 +113,7 @@ public sealed class TesseractDiscOcr : IDisposable
         // 2. Level and rarity
         for (; rowIndex < expandedRows.Count; rowIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             (int top, int bottom) = expandedRows[rowIndex];
             (FuzzyMatchResult<DiscLevelAndRarity> match, _) = OcrRow(
                 img,
@@ -142,6 +145,7 @@ public sealed class TesseractDiscOcr : IDisposable
         {
             for (; rowIndex < expandedRows.Count; rowIndex++)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 (int top, int bottom) = expandedRows[rowIndex];
                 (FuzzyMatchResult<DiscMainStat> match, string rawText) = OcrRow(
                     img,
@@ -164,6 +168,7 @@ public sealed class TesseractDiscOcr : IDisposable
         // 4. Substats (up to 4)
         for (; rowIndex < expandedRows.Count; rowIndex++)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             (int top, int bottom) = expandedRows[rowIndex];
             string statNameRaw = OcrRowText(img, top, bottom, 0, splitX, string.Empty);
             if (IsSubstatSectionBoundary(statNameRaw))

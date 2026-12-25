@@ -213,8 +213,8 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
 
         if (_windowTracker.IsGameFocused() != true)
         {
-            throw new InvalidOperationException(
-                "Zenless Zone Zero lost focus during auto-scan. Auto-scan stopped to avoid clicking other windows.");
+            throw new GameFocusLostException(
+                "Zenless Zone Zero lost focus during auto-scan.");
         }
 
         if (_expectedGameBounds != Rectangle.Empty)
@@ -261,14 +261,14 @@ internal sealed class TesseractOcrWorkerFactory : IDiscOcrWorkerFactory
             _pipeline = new DiscOcrPipeline(_ocr);
         }
 
-        public DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame)
+        public DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame, CancellationToken cancellationToken = default)
         {
             if (frame is not BitmapCapturedFrame bitmapFrame)
             {
                 return new DiscOcrWorkerResult(false, null, "Unsupported frame type.");
             }
 
-            DiscScanResult scan = _pipeline.ScanDiscCard(bitmapFrame.Bitmap);
+            DiscScanResult scan = _pipeline.ScanDiscCard(bitmapFrame.Bitmap, cancellationToken: cancellationToken);
             return scan.IsSuccess && scan.Disc is not null
                 ? new DiscOcrWorkerResult(true, scan.Disc, null)
                 : new DiscOcrWorkerResult(false, null, scan.Validation.Message);
