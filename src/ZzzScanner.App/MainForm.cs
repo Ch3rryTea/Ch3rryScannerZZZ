@@ -66,8 +66,11 @@ public sealed class MainForm : Form
     private Rectangle _savedScreenDiscArea = Rectangle.Empty;
     private bool _isAutoScanPrepared;
     private bool _isManualCaptureInProgress;
+    private const int ForegroundSettleDelayMs = 180;
+
     private bool _isClosingAfterDrain;
     private bool _allowCloseAfterDrain;
+    private bool _isDisposed;
     private int _lastFailedScanCount;
     private bool _rememberSettings = true;
     private string _ignoredDataVersion = string.Empty;
@@ -345,10 +348,19 @@ public sealed class MainForm : Form
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_isDisposed)
         {
+            _isDisposed = true;
             _logger.MessageLogged -= AppendLogLine;
-            _shutdownCts.Cancel();
+            try
+            {
+                _shutdownCts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // Shutdown CTS was already disposed.
+            }
+
             _activeCoordinator?.RequestHardStop();
             _pauseAutoHotkey?.Dispose();
             _shutdownCts.Dispose();
@@ -362,6 +374,60 @@ public sealed class MainForm : Form
         }
 
         base.Dispose(disposing);
+    }
+
+    private void TryCancelShutdown()
+    {
+        if (_isDisposed)
+        {
+            return;
+        }
+
+        try
+        {
+            _shutdownCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // Shutdown CTS was already disposed during teardown.
+        }
+    }
+
+    private bool IsShutdownRequested()
+    {
+        if (_isDisposed)
+        {
+            return true;
+        }
+
+        try
+        {
+            return _shutdownCts.IsCancellationRequested;
+        }
+        catch (ObjectDisposedException)
+        {
+            return true;
+        }
+    }
+
+    private bool TryGetShutdownToken(out CancellationToken token)
+    {
+        if (_isDisposed)
+        {
+            token = CancellationToken.None;
+            return false;
+        }
+
+        try
+        {
+            token = _shutdownCts.Token;
+            return !token.IsCancellationRequested;
+        }
+        catch (ObjectDisposedException)
+        {
+            token = CancellationToken.None;
+            return false;
+        }
     }
 
     private static Icon? LoadAppIcon()
@@ -550,7 +616,7 @@ public sealed class MainForm : Form
                 return;
             }
 
-            _shutdownCts.Cancel();
+            TryCancelShutdown();
             _activeCoordinator?.RequestHardStop();
             _pauseAutoHotkey?.Unregister();
             TrySaveSettings();
@@ -642,10 +708,15 @@ public sealed class MainForm : Form
                 IgnoredDataVersion: _ignoredDataVersion,
                 LastUpdateCheckDate: _lastUpdateCheckDate);
 
-            Task<UpdateCheckResult> checkTask = _updateChecker.CheckForUpdatesAsync(options, _shutdownCts.Token);
+            if (!TryGetShutdownToken(out CancellationToken shutdownToken))
+            {
+                return;
+            }
+
+            Task<UpdateCheckResult> checkTask = _updateChecker.CheckForUpdatesAsync(options, shutdownToken);
             _activeUpdateCheckTask = checkTask;
             UpdateCheckResult result = await checkTask;
-            if (IsDisposed || Disposing || _isClosingAfterDrain || _shutdownCts.IsCancellationRequested)
+            if (IsDisposed || Disposing || _isClosingAfterDrain || IsShutdownRequested())
             {
                 return;
             }
@@ -687,7 +758,7 @@ public sealed class MainForm : Form
                     MessageBoxIcon.Information);
             }
         }
-        catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
+        catch (OperationCanceledException) when (IsShutdownRequested())
         {
             // Form is closing; suppress shutdown cancellation noise.
         }
@@ -893,7 +964,11 @@ public sealed class MainForm : Form
 
         try
         {
-            CancellationToken shutdownToken = _shutdownCts.Token;
+            if (!TryGetShutdownToken(out CancellationToken shutdownToken))
+            {
+                return;
+            }
+
             Task<(Bitmap CardBitmap, Rectangle ScreenGameBounds, Rectangle ScreenDiscBounds, DiscScanResult ScanResult)> workerTask =
                 Task.Run(() => CaptureAndScanDiscOnWorker(screenDebugPath, formHandle, shutdownToken), shutdownToken);
             _activeManualCaptureTask = workerTask;
@@ -903,7 +978,7 @@ public sealed class MainForm : Form
 
             using (cardBitmap)
             {
-                if (IsDisposed || Disposing || _isClosingAfterDrain || _shutdownCts.IsCancellationRequested)
+                if (IsDisposed || Disposing || _isClosingAfterDrain || IsShutdownRequested())
                 {
                     return;
                 }
@@ -949,7 +1024,7 @@ public sealed class MainForm : Form
                 }
             }
         }
-        catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested || _isClosingAfterDrain)
+        catch (OperationCanceledException) when (IsShutdownRequested() || _isClosingAfterDrain)
         {
             // Form is closing; suppress error dialogs.
         }
@@ -999,6 +1074,11 @@ public sealed class MainForm : Form
         if (attached)
         {
             _windowTracker.BringGameToFront();
+            if (cancellationToken.WaitHandle.WaitOne(ForegroundSettleDelayMs))
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             hasDirectBounds = _windowTracker.TryGetGameBounds(out captureBounds);
         }
 
@@ -1046,7 +1126,7 @@ public sealed class MainForm : Form
 
     private void HandleManualCaptureFailure(string actionName, bool addToStoredList, string message, bool showDialog)
     {
-        bool canUpdateUi = !IsDisposed && !Disposing && !_isClosingAfterDrain && !_shutdownCts.IsCancellationRequested;
+        bool canUpdateUi = !IsDisposed && !Disposing && !_isClosingAfterDrain && !IsShutdownRequested();
         if (!addToStoredList && canUpdateUi)
         {
             _isAutoScanPrepared = false;
@@ -1152,11 +1232,16 @@ public sealed class MainForm : Form
                 UpdateAutoButtonsForState(liveState);
             });
 
+            if (!TryGetShutdownToken(out CancellationToken shutdownToken))
+            {
+                return;
+            }
+
             _logger.Info($"Starting auto-scan with {workerCount} OCR worker(s)...");
-            Task<AutoScanResult> scanTask = coordinator.RunAsync(options, progress, _shutdownCts.Token);
+            Task<AutoScanResult> scanTask = coordinator.RunAsync(options, progress, shutdownToken);
             _activeAutoScanTask = scanTask;
             result = await scanTask;
-            if (IsDisposed || Disposing || _isClosingAfterDrain || _shutdownCts.IsCancellationRequested)
+            if (IsDisposed || Disposing || _isClosingAfterDrain || IsShutdownRequested())
             {
                 return;
             }

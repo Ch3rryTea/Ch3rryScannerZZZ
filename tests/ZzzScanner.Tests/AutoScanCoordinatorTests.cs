@@ -617,6 +617,111 @@ public sealed class AutoScanCoordinatorTests
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 
+    [Fact]
+    public void IsSamePhysicalRow_WideRowWithSingleCellFlicker_DetectsSameRowWhilePreservingIdenticalLv0Rows()
+    {
+        string[] prev = ["D0", "D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"];
+        string[] flickered = ["D0", "D1", "D2_FLICKER", "D3", "D4", "D5", "D6", "D7", "D8"];
+        string[] scrolled = ["E0", "E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8"];
+        string[] identicalLv0Prev = ["LV0", "LV0", "LV0", "LV0", "LV0", "LV0", "LV0", "LV0", "A"];
+        string[] identicalLv0Next = ["LV0", "LV0", "LV0", "LV0", "LV0", "LV0", "LV0", "LV0", "B"];
+
+        Assert.True(AutoScanCoordinator.IsSamePhysicalRow(flickered, prev));
+        Assert.False(AutoScanCoordinator.IsSamePhysicalRow(scrolled, prev));
+        Assert.False(AutoScanCoordinator.IsSamePhysicalRow(identicalLv0Next, identicalLv0Prev));
+    }
+
+    [Fact]
+    public async Task RunAsync_BottomRowWithSingleCellFlicker_DetectsEndOfListAndDoesNotRescanLastRow()
+    {
+        static Dictionary<GridPoint, string> MakeGrid(int startRow)
+        {
+            var map = new Dictionary<GridPoint, string>();
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    map[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{startRow + r}C{c}";
+                }
+            }
+
+            return map;
+        }
+
+        int flickerCounter = 0;
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                MakeGrid(0),
+                MakeGrid(1),
+            ])
+        {
+            HashOverride = (pt, baseHash) =>
+            {
+                // Simulate 1-pixel animation flicker on column 4 of row 3 (R3C4) every time it is captured.
+                if (string.Equals(baseHash, "R3C4", StringComparison.Ordinal))
+                {
+                    return $"R3C4_F{Interlocked.Increment(ref flickerCounter)}";
+                }
+
+                return baseHash;
+            },
+        };
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        // 5 unique rows * 9 columns = 45 discs; bottom rows must NOT be re-scanned due to R3C4 flicker.
+        Assert.Equal(45, result.CapturedCount);
+        Assert.Equal(45, result.Discs.Count);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_ScrollStopsWhenBestRowIsAlreadyBottomRow_DoesNotRescanBottomRow()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                // Initial 4-row grid (baseScrollRowY = 300).
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                    [new GridPoint(100, 200)] = "D3",
+                    [new GridPoint(200, 200)] = "D4",
+                    [new GridPoint(100, 300)] = "D5",
+                    [new GridPoint(200, 300)] = "D6",
+                    [new GridPoint(100, 400)] = "D7",
+                    [new GridPoint(200, 400)] = "D8",
+                },
+                // After scroll, the bottom-most visible row lands at Y=300 (bestRowIdx == last row).
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D3",
+                    [new GridPoint(200, 100)] = "D4",
+                    [new GridPoint(100, 200)] = "D5",
+                    [new GridPoint(200, 200)] = "D6",
+                    [new GridPoint(100, 300)] = "D7",
+                    [new GridPoint(200, 300)] = "D8",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.Equal(8, result.CapturedCount);
+        Assert.Equal(8, result.Discs.Count);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;
@@ -653,6 +758,8 @@ public sealed class AutoScanCoordinatorTests
         public GridPoint? ReturnNullForPoint { get; set; }
 
         public bool ReturnEmptyGridAfterFirstCall { get; set; }
+
+        public Func<GridPoint, string, string>? HashOverride { get; set; }
 
         public void BringGameToFront() => BringToFrontCalls++;
 
@@ -700,6 +807,11 @@ public sealed class AutoScanCoordinatorTests
 
             Dictionary<GridPoint, string> current = _rowsPerScroll[_scrollIndex];
             string hash = current.TryGetValue(_lastClicked, out string? h) ? h : "UNKNOWN";
+            if (HashOverride is not null)
+            {
+                hash = HashOverride(_lastClicked, hash);
+            }
+
             var frame = new FakeCapturedFrame(hash);
             CreatedFrames.Add(frame);
             return frame;

@@ -3,4 +3,7 @@
     <RootNamespace>ZzzScanner.Core</RootNamespace>
     <AssemblyName>ZzzScanner.Core</AssemblyName>
   </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="ZzzScanner.Tests" />
+  </ItemGroup>
 </Project>

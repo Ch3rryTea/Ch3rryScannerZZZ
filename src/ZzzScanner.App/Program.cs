@@ -24,6 +24,7 @@ internal static class Program
         string logsDir = Path.Combine(baseDir, "logs");
 
         FileLogger? logger = null;
+        bool uiStarted = false;
 
         try
         {
@@ -65,6 +66,7 @@ internal static class Program
                 resultsDir,
                 debugImagesDir);
 
+            uiStarted = true;
             Application.Run(mainForm);
         }
         catch (FileNotFoundException ex)
@@ -92,7 +94,14 @@ internal static class Program
         catch (Exception ex)
         {
             logger?.Error(ex.ToString());
-            ShowStartupError("An unexpected error occurred during startup.", ex.Message);
+            if (uiStarted)
+            {
+                ShowError("Ch3rryScanner — Application Error", "An unexpected error occurred while running Ch3rryScanner.", ex.Message);
+            }
+            else
+            {
+                ShowStartupError("An unexpected error occurred during startup.", ex.Message);
+            }
         }
     }
 
@@ -102,11 +111,14 @@ internal static class Program
         return version is not null ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}" : "1.0.0";
     }
 
-    private static void ShowStartupError(string heading, string details)
+    private static void ShowStartupError(string heading, string details) =>
+        ShowError("Ch3rryScanner — Startup Error", heading, details);
+
+    private static void ShowError(string title, string heading, string details)
     {
         MessageBox.Show(
             $"{heading}{Environment.NewLine}{Environment.NewLine}{details}",
-            "Ch3rryScanner — Startup Error",
+            title,
             MessageBoxButtons.OK,
             MessageBoxIcon.Error);
     }
