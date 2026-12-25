@@ -61,7 +61,7 @@ public static class ZodSerializer
             for (int i = 0; i < discs.Count; i++)
             {
                 Disc disc = discs[i];
-                if (!activeFilter.Matches(disc))
+                if (!DiscValidator.Validate(disc).IsValid || !activeFilter.Matches(disc))
                 {
                     skippedCount++;
                     continue;
@@ -220,7 +220,8 @@ public static class ZodSerializer
             !levelEl.TryGetInt32(out int level) ||
             !discEl.TryGetProperty("rarity", out JsonElement rarityEl) ||
             rarityEl.ValueKind != JsonValueKind.String ||
-            !Enum.TryParse(rarityEl.GetString(), ignoreCase: false, out DiscRarity rarity))
+            !Enum.TryParse(rarityEl.GetString(), ignoreCase: false, out DiscRarity rarity) ||
+            !Enum.IsDefined(rarity))
         {
             error = $"Disc[{index}]: missing or invalid 'level'/'rarity'.";
             return false;

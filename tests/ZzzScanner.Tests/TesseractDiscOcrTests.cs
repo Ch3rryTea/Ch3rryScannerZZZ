@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Drawing.Imaging;
+using System.Globalization;
 using Xunit;
 using ZzzScanner.Core;
 using ZzzScanner.Vision;
@@ -10,6 +11,9 @@ public sealed class TesseractDiscOcrTests
 {
     private static string GoldenPath(string fileName) =>
         Path.Combine(AppContext.BaseDirectory, "Fixtures", "Golden", fileName);
+
+    private static string ScreenshotPath(string fileName) =>
+        Path.Combine(AppContext.BaseDirectory, "Fixtures", "Golden", "screenshots", fileName);
 
     private static string TessdataPath =>
         Path.Combine(AppContext.BaseDirectory, "assets", "tessdata");
@@ -42,6 +46,78 @@ public sealed class TesseractDiscOcrTests
         Assert.Equal(2, rows.Count);
         Assert.Equal((1, 3), rows[0]);
         Assert.Equal((4, 6), rows[1]);
+    }
+
+    [Fact]
+    public void IsAcceptableMainStatMatch_RejectsGarbageAndAcceptsCloseMatches()
+    {
+        var hp = new DiscMainStat("HP", "hp");
+        var critRate = new DiscMainStat("CRIT Rate", "crit_");
+
+        Assert.True(TesseractDiscOcr.IsAcceptableMainStatMatch(new FuzzyMatchResult<DiscMainStat>(hp, hp.PlainText, 0), "HP"));
+        Assert.True(TesseractDiscOcr.IsAcceptableMainStatMatch(new FuzzyMatchResult<DiscMainStat>(hp, hp.PlainText, 1), "RP"));
+        Assert.False(TesseractDiscOcr.IsAcceptableMainStatMatch(new FuzzyMatchResult<DiscMainStat>(hp, hp.PlainText, 2), "ZZ"));
+        Assert.False(TesseractDiscOcr.IsAcceptableMainStatMatch(new FuzzyMatchResult<DiscMainStat>(critRate, critRate.PlainText, 8), "XYZ123456"));
+        Assert.True(TesseractDiscOcr.IsAcceptableMainStatMatch(new FuzzyMatchResult<DiscMainStat>(critRate, critRate.PlainText, 2), "CR1TRate"));
+    }
+
+    [Fact]
+    public void ReadDisc_BlankImage_ReturnsEmptyDiscWithoutThrowing()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        using var blank = new Bitmap(200, 300, PixelFormat.Format32bppArgb);
+        using var filtered = new FilteredDiscImage(blank, new int[blank.Height]);
+
+        Disc disc = ocr.ReadDisc(filtered);
+
+        Assert.Null(disc.SetAndSlot);
+        Assert.Null(disc.LevelAndRarity);
+        Assert.Null(disc.MainStat);
+        Assert.Empty(disc.Substats);
+    }
+
+    [Fact]
+    public void ReadDisc_AfterDispose_ThrowsObjectDisposedException()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        ocr.Dispose();
+
+        using var blank = new Bitmap(200, 300, PixelFormat.Format32bppArgb);
+        using var filtered = new FilteredDiscImage(blank, new int[blank.Height]);
+
+        Assert.Throws<ObjectDisposedException>(() => ocr.ReadDisc(filtered));
+    }
+
+    [Fact]
+    public void ReadDisc_NonEnglishCultureDeDE_MatchesGoldenDisc()
+    {
+        CultureInfo originalCulture = CultureInfo.CurrentCulture;
+        CultureInfo originalUiCulture = CultureInfo.CurrentUICulture;
+        try
+        {
+            var german = CultureInfo.GetCultureInfo("de-DE");
+            CultureInfo.CurrentCulture = german;
+            CultureInfo.CurrentUICulture = german;
+
+            DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+            using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+            var pipeline = new DiscOcrPipeline(ocr);
+
+            using var bitmap = new Bitmap(ScreenshotPath("bloodwing_nocturne_s15_slot1.png"));
+            DiscScanResult result = pipeline.ScanDiscCard(bitmap);
+
+            Assert.True(result.IsSuccess, string.Join(" | ", result.Diagnostics));
+            Assert.NotNull(result.Disc);
+            Assert.Equal("BloodwingNocturne", result.Disc.SetAndSlot!.Value.Key);
+            Assert.Equal("hp", result.Disc.MainStat!.Value.Key);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = originalCulture;
+            CultureInfo.CurrentUICulture = originalUiCulture;
+        }
     }
 
     [Fact]

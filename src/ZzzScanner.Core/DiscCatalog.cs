@@ -271,7 +271,7 @@ public sealed class DiscCatalog
             string rarityText = rarityEl.GetString()
                 ?? throw new InvalidDataException("DiscTiers entry is missing 'rarity'.");
 
-            if (!Enum.TryParse(rarityText, ignoreCase: false, out DiscRarity rarity))
+            if (!Enum.TryParse(rarityText, ignoreCase: false, out DiscRarity rarity) || !Enum.IsDefined(rarity))
             {
                 throw new InvalidDataException($"Unknown disc rarity '{rarityText}'.");
             }

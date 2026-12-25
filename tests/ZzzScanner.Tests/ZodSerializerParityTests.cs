@@ -76,4 +76,22 @@ public sealed class ZodSerializerParityTests
         Assert.Single(result.Warnings);
         Assert.Contains("NonExistentSet", result.Warnings[0], StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void Serialize_IncompleteOrInvalidDisc_SkipsAndIncrementsSkippedCount()
+    {
+        var incompleteDisc = new Disc(
+            SetAndSlot: null,
+            LevelAndRarity: new DiscLevelAndRarity("Lv. 15/15", 15, DiscRarity.S),
+            MainStat: new DiscMainStat("HP", "hp"),
+            Substats: Array.Empty<DiscSubStat>());
+
+        ZodExportResult result = ZodSerializer.Serialize([incompleteDisc]);
+
+        Assert.Equal(0, result.ExportedCount);
+        Assert.Equal(1, result.SkippedCount);
+
+        using JsonDocument doc = JsonDocument.Parse(result.Json);
+        Assert.Equal(0, doc.RootElement.GetProperty("discs").GetArrayLength());
+    }
 }

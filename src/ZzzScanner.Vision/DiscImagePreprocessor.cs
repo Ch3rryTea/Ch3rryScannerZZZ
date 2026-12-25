@@ -47,14 +47,19 @@ public static class DiscImagePreprocessor
     {
         ArgumentNullException.ThrowIfNull(sourceImage);
 
-        if (area.Width <= 0 || area.Height <= 0)
+        Rectangle clampedArea = Rectangle.Intersect(
+            area,
+            new Rectangle(0, 0, sourceImage.Width, sourceImage.Height));
+        if (clampedArea.Width <= 0 || clampedArea.Height <= 0)
         {
-            throw new ArgumentOutOfRangeException(nameof(area), "Crop area must have positive dimensions.");
+            throw new ArgumentOutOfRangeException(
+                nameof(area),
+                "Crop area must intersect image bounds with positive dimensions.");
         }
 
         double multiplier = upscale ? UpscaleFactor : 1.0d;
-        int width = Math.Max(1, (int)(area.Width * multiplier));
-        int height = Math.Max(1, (int)(area.Height * multiplier));
+        int width = Math.Max(1, (int)(clampedArea.Width * multiplier));
+        int height = Math.Max(1, (int)(clampedArea.Height * multiplier));
         int[] rowInkCounts = new int[height];
 
         Bitmap? areaImage = null;
@@ -64,7 +69,7 @@ public static class DiscImagePreprocessor
             using (var graphics = Graphics.FromImage(areaImage))
             {
                 graphics.InterpolationMode = InterpolationMode.High;
-                graphics.DrawImage(sourceImage, new Rectangle(0, 0, width, height), area, GraphicsUnit.Pixel);
+                graphics.DrawImage(sourceImage, new Rectangle(0, 0, width, height), clampedArea, GraphicsUnit.Pixel);
             }
 
             BinarizeWithSlopedMask(areaImage, rowInkCounts);
@@ -108,7 +113,18 @@ public static class DiscImagePreprocessor
         {
             int stride = Math.Abs(imgData.Stride);
             byte[] imgBytes = new byte[stride * height];
-            Marshal.Copy(imgData.Scan0, imgBytes, 0, imgBytes.Length);
+            if (imgData.Stride >= 0)
+            {
+                Marshal.Copy(imgData.Scan0, imgBytes, 0, imgBytes.Length);
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
+                    Marshal.Copy(rowPtr, imgBytes, y * stride, stride);
+                }
+            }
 
             for (int y = 0; y < height; y++)
             {
@@ -145,7 +161,18 @@ public static class DiscImagePreprocessor
                 }
             }
 
-            Marshal.Copy(imgBytes, 0, imgData.Scan0, imgBytes.Length);
+            if (imgData.Stride >= 0)
+            {
+                Marshal.Copy(imgBytes, 0, imgData.Scan0, imgBytes.Length);
+            }
+            else
+            {
+                for (int y = 0; y < height; y++)
+                {
+                    IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
+                    Marshal.Copy(imgBytes, y * stride, rowPtr, stride);
+                }
+            }
         }
         finally
         {
