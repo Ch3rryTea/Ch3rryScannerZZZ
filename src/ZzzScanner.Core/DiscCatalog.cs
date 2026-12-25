@@ -11,19 +11,25 @@ public sealed class DiscCatalog
     private readonly Dictionary<(int Level, DiscRarity Tier), DiscLevelAndRarity> _levelRarityIndex;
     private readonly Dictionary<(int Slot, string Key), DiscMainStat> _mainStatIndex;
     private readonly Dictionary<(DiscRarity Tier, string Key, int Upgrades), DiscSubStat> _substatIndex;
+    private readonly IReadOnlyDictionary<(DiscRarity Tier, bool IsPercent), IReadOnlyList<NormalizedCandidate<SubstatNameCandidate>>> _substatNamesByRarityAndPercent;
+    private readonly IReadOnlyDictionary<(DiscRarity Tier, string Key), IReadOnlyList<(double Value, DiscSubStat Substat)>> _substatRollsByKey;
 
     private DiscCatalog(
         string dataVersion,
         IReadOnlyList<NormalizedCandidate<DiscSetAndSlot>> discSets,
         IReadOnlyList<NormalizedCandidate<DiscLevelAndRarity>> discLevels,
         IReadOnlyDictionary<int, IReadOnlyList<NormalizedCandidate<DiscMainStat>>> mainStatsBySlot,
-        IReadOnlyDictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>> substatsByRarity)
+        IReadOnlyDictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>> substatsByRarity,
+        IReadOnlyDictionary<(DiscRarity Tier, bool IsPercent), IReadOnlyList<NormalizedCandidate<SubstatNameCandidate>>> substatNamesByRarityAndPercent,
+        IReadOnlyDictionary<(DiscRarity Tier, string Key), IReadOnlyList<(double Value, DiscSubStat Substat)>> substatRollsByKey)
     {
         DataVersion = dataVersion;
         DiscSets = discSets;
         DiscLevels = discLevels;
         MainStatsBySlot = mainStatsBySlot;
         SubstatsByRarity = substatsByRarity;
+        _substatNamesByRarityAndPercent = substatNamesByRarityAndPercent;
+        _substatRollsByKey = substatRollsByKey;
 
         _setSlotIndex = discSets.ToDictionary(c => (c.Item.Key, c.Item.Slot), c => c.Item);
         _levelRarityIndex = discLevels.ToDictionary(c => (c.Item.Level, c.Item.Tier), c => c.Item);
@@ -100,9 +106,13 @@ public sealed class DiscCatalog
             List<NormalizedCandidate<DiscLevelAndRarity>> levels = BuildLevels();
             List<NormalizedCandidate<DiscSetAndSlot>> sets = ParseSets(root);
             Dictionary<int, IReadOnlyList<NormalizedCandidate<DiscMainStat>>> mainStats = ParseMainStats(root);
-            Dictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>> substats = ParseSubstats(root);
+            (
+                Dictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>> substats,
+                Dictionary<(DiscRarity Tier, bool IsPercent), IReadOnlyList<NormalizedCandidate<SubstatNameCandidate>>> substatNames,
+                Dictionary<(DiscRarity Tier, string Key), IReadOnlyList<(double Value, DiscSubStat Substat)>> substatRolls
+            ) = ParseSubstats(root);
 
-            return new DiscCatalog(dataVersion, sets, levels, mainStats, substats);
+            return new DiscCatalog(dataVersion, sets, levels, mainStats, substats, substatNames, substatRolls);
         }
     }
 
@@ -127,6 +137,83 @@ public sealed class DiscCatalog
     {
         ArgumentNullException.ThrowIfNull(substatKey);
         return _substatIndex.TryGetValue((rarity, substatKey, upgrades), out result);
+    }
+
+    public bool TryMatchSubstat(DiscRarity rarity, string statNameRaw, string valueRaw, out DiscSubStat result)
+    {
+        result = default;
+        if (string.IsNullOrWhiteSpace(statNameRaw) || string.IsNullOrWhiteSpace(valueRaw))
+        {
+            return false;
+        }
+
+        string trimmedValue = valueRaw.Trim();
+        bool isPercent = trimmedValue.EndsWith('%');
+        string numberPart = isPercent ? trimmedValue[..^1] : trimmedValue;
+        if (numberPart.Length == 0 ||
+            !double.TryParse(numberPart, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out double parsedValue) ||
+            !double.IsFinite(parsedValue) ||
+            parsedValue <= 0)
+        {
+            return false;
+        }
+
+        string cleanedNameInput = StripTrailingRollBadge(statNameRaw.Trim());
+        string normalizedNameInput = FuzzyMatcher.Normalize(cleanedNameInput);
+        if (normalizedNameInput.Length == 0)
+        {
+            return false;
+        }
+
+        if (!_substatNamesByRarityAndPercent.TryGetValue(
+                (rarity, isPercent),
+                out IReadOnlyList<NormalizedCandidate<SubstatNameCandidate>>? nameCandidates))
+        {
+            return false;
+        }
+
+        FuzzyMatchResult<SubstatNameCandidate> nameMatch = FuzzyMatcher.FindClosestMatch(cleanedNameInput, nameCandidates);
+        if (!nameMatch.Found)
+        {
+            return false;
+        }
+
+        string normalizedMatched = FuzzyMatcher.Normalize(nameMatch.MatchedText);
+        int maxNameDistance = Math.Min(4, Math.Max(1, normalizedMatched.Length / 3));
+        if (nameMatch.Distance > maxNameDistance)
+        {
+            return false;
+        }
+
+        if (!_substatRollsByKey.TryGetValue(
+                (rarity, nameMatch.Match!.Value.Key),
+                out IReadOnlyList<(double Value, DiscSubStat Substat)>? rolls))
+        {
+            return false;
+        }
+
+        for (int i = 0; i < rolls.Count; i++)
+        {
+            if (Math.Abs(rolls[i].Value - parsedValue) < 0.05d)
+            {
+                result = rolls[i].Substat;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string StripTrailingRollBadge(string statName)
+    {
+        if (statName.Length >= 3 &&
+            statName[^2] == '+' &&
+            statName[^1] is >= '1' and <= '5')
+        {
+            return statName[..^2].TrimEnd();
+        }
+
+        return statName;
     }
 
     private static List<NormalizedCandidate<DiscLevelAndRarity>> BuildLevels()
@@ -260,7 +347,11 @@ public sealed class DiscCatalog
         return results;
     }
 
-    private static Dictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>> ParseSubstats(JsonElement root)
+    private static (
+        Dictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>> Substats,
+        Dictionary<(DiscRarity Tier, bool IsPercent), IReadOnlyList<NormalizedCandidate<SubstatNameCandidate>>> Names,
+        Dictionary<(DiscRarity Tier, string Key), IReadOnlyList<(double Value, DiscSubStat Substat)>> Rolls)
+        ParseSubstats(JsonElement root)
     {
         if (!root.TryGetProperty("DiscTiers", out JsonElement tiersEl) || tiersEl.ValueKind != JsonValueKind.Array)
         {
@@ -268,6 +359,8 @@ public sealed class DiscCatalog
         }
 
         var results = new Dictionary<DiscRarity, IReadOnlyList<NormalizedCandidate<DiscSubStat>>>();
+        var namesByRarityAndPercent = new Dictionary<(DiscRarity Tier, bool IsPercent), IReadOnlyList<NormalizedCandidate<SubstatNameCandidate>>>();
+        var rollsByKey = new Dictionary<(DiscRarity Tier, string Key), IReadOnlyList<(double Value, DiscSubStat Substat)>>();
         foreach (JsonElement tierEl in tiersEl.EnumerateArray())
         {
             if (tierEl.ValueKind != JsonValueKind.Object ||
@@ -294,6 +387,8 @@ public sealed class DiscCatalog
             }
 
             var list = new List<NormalizedCandidate<DiscSubStat>>();
+            var percentNames = new List<NormalizedCandidate<SubstatNameCandidate>>();
+            var flatNames = new List<NormalizedCandidate<SubstatNameCandidate>>();
 
             foreach (JsonElement substatEl in substatsEl.EnumerateArray())
             {
@@ -322,6 +417,14 @@ public sealed class DiscCatalog
                     string statKey = prop.Value.GetString()
                         ?? throw new InvalidDataException($"Substat '{statName}' in tier {rarity} has a null key.");
 
+                    bool isPercent = statName.Contains('%');
+                    string displayBaseName = statName.Replace("%", string.Empty, StringComparison.Ordinal).Trim();
+                    var nameCandidate = new NormalizedCandidate<SubstatNameCandidate>(
+                        new SubstatNameCandidate(displayBaseName, statKey),
+                        FuzzyMatcher.Normalize(displayBaseName));
+                    (isPercent ? percentNames : flatNames).Add(nameCandidate);
+
+                    var rolls = new List<(double Value, DiscSubStat Substat)>(6);
                     for (int upgrades = 1; upgrades <= 6; upgrades++)
                     {
                         double value = step * upgrades;
@@ -330,19 +433,26 @@ public sealed class DiscCatalog
                             ? value.ToString("N1", FormattingCulture)
                             : value.ToString("N0", FormattingCulture);
 
-                        string text = statName.Contains('%')
-                            ? $"{statName.Replace("%", string.Empty, StringComparison.Ordinal)}{valueString}%"
-                            : $"{statName}{valueString}";
+                        string text = isPercent
+                            ? $"{displayBaseName}{valueString}%"
+                            : $"{displayBaseName}{valueString}";
 
                         var item = new DiscSubStat(text, statKey, upgrades);
                         list.Add(new NormalizedCandidate<DiscSubStat>(item, FuzzyMatcher.Normalize(text)));
+                        rolls.Add((value, item));
                     }
+
+                    rollsByKey[(rarity, statKey)] = rolls;
                 }
             }
 
             results[rarity] = list;
+            namesByRarityAndPercent[(rarity, true)] = percentNames;
+            namesByRarityAndPercent[(rarity, false)] = flatNames;
         }
 
-        return results;
+        return (results, namesByRarityAndPercent, rollsByKey);
     }
+
+    private readonly record struct SubstatNameCandidate(string PlainText, string Key) : IParsableData;
 }

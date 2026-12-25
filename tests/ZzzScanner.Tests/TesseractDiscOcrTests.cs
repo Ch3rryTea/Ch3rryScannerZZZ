@@ -287,6 +287,76 @@ public sealed class TesseractDiscOcrTests
         }
     }
 
+    [Fact]
+    public void TryMatchSubstat_RejectsOffByOneOrInvalidRollValues_PreventsSilentUpgradeCorruption()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+
+        Assert.True(catalog.TryMatchSubstat(DiscRarity.S, "ATK", "3%", out DiscSubStat atk1));
+        Assert.Equal("atk_", atk1.Key);
+        Assert.Equal(1, atk1.Upgrades);
+
+        Assert.True(catalog.TryMatchSubstat(DiscRarity.S, "ATK", "6%", out DiscSubStat atk2));
+        Assert.Equal("atk_", atk2.Key);
+        Assert.Equal(2, atk2.Upgrades);
+
+        Assert.True(catalog.TryMatchSubstat(DiscRarity.S, "ATK+2", "9%", out DiscSubStat atk3));
+        Assert.Equal("atk_", atk3.Key);
+        Assert.Equal(3, atk3.Upgrades);
+
+        // Invalid roll values must NOT silently map to adjacent upgrade tiers.
+        Assert.False(catalog.TryMatchSubstat(DiscRarity.S, "ATK", "5%", out _));
+        Assert.False(catalog.TryMatchSubstat(DiscRarity.S, "CRIT Rate", "24%", out _));
+        Assert.False(catalog.TryMatchSubstat(DiscRarity.S, "PEN", "19", out _));
+        Assert.False(catalog.TryMatchSubstat(DiscRarity.S, "CRIT DMG", "14.4", out _));
+
+        // Valid flat vs percent disambiguation.
+        Assert.True(catalog.TryMatchSubstat(DiscRarity.S, "PEN", "18", out DiscSubStat pen2));
+        Assert.Equal("pen", pen2.Key);
+        Assert.Equal(2, pen2.Upgrades);
+
+        Assert.True(catalog.TryMatchSubstat(DiscRarity.S, "CRIT Rate", "7.2%", out DiscSubStat crit3));
+        Assert.Equal("crit_", crit3.Key);
+        Assert.Equal(3, crit3.Upgrades);
+    }
+
+    [Fact]
+    public void IsSubstatSectionBoundary_DetectsSetEffectAndViewWhileSkippingNormalNoise()
+    {
+        Assert.True(TesseractDiscOcr.IsSubstatSectionBoundary("SetEffect"));
+        Assert.True(TesseractDiscOcr.IsSubstatSectionBoundary("Set Effec1"));
+        Assert.True(TesseractDiscOcr.IsSubstatSectionBoundary("View"));
+        Assert.False(TesseractDiscOcr.IsSubstatSectionBoundary("ATK"));
+        Assert.False(TesseractDiscOcr.IsSubstatSectionBoundary("NoisyRow123"));
+        Assert.False(TesseractDiscOcr.IsSubstatSectionBoundary(string.Empty));
+    }
+
+    [Fact]
+    public void ReadDisc_LeadingNoiseRowAboveSetName_DoesNotPoisonSetRecognition()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+
+        using var original = new Bitmap(ScreenshotPath("bloodwing_nocturne_s15_slot1.png"));
+        const int extraHeaderHeight = 48;
+        using var padded = new Bitmap(original.Width, original.Height + extraHeaderHeight, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(padded))
+        {
+            g.Clear(Color.FromArgb(255, 24, 24, 24));
+            using var font = new Font("Arial", 20f, FontStyle.Bold, GraphicsUnit.Pixel);
+            g.DrawString("Equipped", font, Brushes.White, new PointF(16f, 8f));
+            g.DrawImage(original, 0, extraHeaderHeight, original.Width, original.Height);
+        }
+
+        DiscScanResult result = pipeline.ScanDiscCard(padded);
+
+        Assert.True(result.IsSuccess, string.Join(" | ", result.Diagnostics));
+        Assert.NotNull(result.Disc);
+        Assert.Equal("BloodwingNocturne", result.Disc.SetAndSlot!.Value.Key);
+        Assert.Equal(1, result.Disc.SetAndSlot.Value.Slot);
+    }
+
     private static string IntroduceSingleCharNoise(string text)
     {
         char replacement = text[0] == 'Q' ? 'X' : 'Q';

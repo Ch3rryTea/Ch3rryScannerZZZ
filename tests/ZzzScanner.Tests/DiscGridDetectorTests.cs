@@ -59,6 +59,48 @@ public sealed class DiscGridDetectorTests
     }
 
     [Fact]
+    public void DetectGridPoints_SlightlyShiftedHdrOrIccColors_StillDetectsAllRarityLabels()
+    {
+        using var bmp = new Bitmap(300, 200, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.FromArgb(255, 8, 6, 4));
+            // Shifted S/A/B rarity colors simulating Auto-HDR / ICC / Night Light drift (within +/-12)
+            using var brushS = new SolidBrush(Color.FromArgb(255, 248, 175, 8));
+            using var brushA = new SolidBrush(Color.FromArgb(255, 225, 8, 247));
+            using var brushB = new SolidBrush(Color.FromArgb(255, 7, 162, 247));
+
+            g.FillRectangle(brushS, 20, 30, 40, 20);
+            g.FillRectangle(brushA, 120, 30, 40, 20);
+            g.FillRectangle(brushB, 20, 110, 40, 20);
+        }
+
+        List<Point> points = DiscGridDetector.DetectGridPoints(bmp, new Point(0, 0));
+
+        Assert.Equal(3, points.Count);
+    }
+
+    [Fact]
+    public void PixelColorRules_ToleranceChecks_AcceptSlightDriftAndRejectUnrelatedColors()
+    {
+        Assert.True(PixelColorRules.IsPerfectBlack([4, 6, 8, 255]));
+        Assert.False(PixelColorRules.IsPerfectBlack([0, 0, 0, 0]));
+        Assert.False(PixelColorRules.IsPerfectBlack([20, 20, 20, 255]));
+
+        Assert.True(PixelColorRules.IsPerfectWhite([248, 250, 252, 255]));
+        Assert.False(PixelColorRules.IsPerfectWhite([230, 230, 230, 255]));
+
+        Assert.True(PixelColorRules.IsVeryWhite([232, 236, 240, 255]));
+        Assert.False(PixelColorRules.IsVeryWhite([200, 240, 255, 255]));
+
+        Assert.True(PixelColorRules.IsAnyGray([120, 124, 126, 255]));
+        Assert.False(PixelColorRules.IsAnyGray([100, 120, 140, 255]));
+
+        Assert.True(PixelColorRules.IsRarityLabelS([8, 176, 248, 255]));
+        Assert.False(PixelColorRules.IsRarityLabelS([40, 181, 255, 255]));
+    }
+
+    [Fact]
     public void Win32NativeInputStructSize_MatchesArchitecture()
     {
         int expected = IntPtr.Size == 8 ? 40 : 28;

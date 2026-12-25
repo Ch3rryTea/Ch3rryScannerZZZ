@@ -57,21 +57,25 @@ public sealed class TesseractDiscOcr : IDisposable
         DiscMainStat? detectedMain = null;
         var detectedSubs = new List<DiscSubStat>(4);
 
-        string prevRaw = string.Empty;
+        string prevRowText = string.Empty;
         int rowIndex = 0;
 
         // 1. Set and slot
         for (; rowIndex < expandedRows.Count; rowIndex++)
         {
             (int top, int bottom) = expandedRows[rowIndex];
-            (FuzzyMatchResult<DiscSetAndSlot> match, string rawText) = OcrRow(
-                img,
-                top,
-                bottom,
-                0,
-                img.Width,
-                _catalog.DiscSets,
-                prevRaw);
+            string currentText = OcrRowText(img, top, bottom, 0, img.Width, string.Empty);
+            string combinedText = prevRowText.Length > 0 ? prevRowText + currentText : currentText;
+
+            FuzzyMatchResult<DiscSetAndSlot> singleMatch = FuzzyMatcher.FindClosestMatch(currentText, _catalog.DiscSets);
+            FuzzyMatchResult<DiscSetAndSlot> combinedMatch = prevRowText.Length > 0
+                ? FuzzyMatcher.FindClosestMatch(combinedText, _catalog.DiscSets)
+                : singleMatch;
+
+            (FuzzyMatchResult<DiscSetAndSlot> match, string rawText) =
+                singleMatch.Distance <= combinedMatch.Distance
+                    ? (singleMatch, currentText)
+                    : (combinedMatch, combinedText);
 
             bool hasBracket = rawText.Contains('[') || rawText.Contains(']');
 
@@ -81,13 +85,21 @@ public sealed class TesseractDiscOcr : IDisposable
                 char slotDigit = ReadWrappedSlotDigit(img, top, bottom);
                 if (slotDigit != '\0')
                 {
-                    rawText = $"{rawText}[{slotDigit}]";
+                    string singleWithSlot = $"{currentText}[{slotDigit}]";
+                    FuzzyMatchResult<DiscSetAndSlot> singleSlotMatch = FuzzyMatcher.FindClosestMatch(singleWithSlot, _catalog.DiscSets);
+                    string combinedWithSlot = prevRowText.Length > 0 ? $"{combinedText}[{slotDigit}]" : singleWithSlot;
+                    FuzzyMatchResult<DiscSetAndSlot> combinedSlotMatch = prevRowText.Length > 0
+                        ? FuzzyMatcher.FindClosestMatch(combinedWithSlot, _catalog.DiscSets)
+                        : singleSlotMatch;
+
+                    (match, rawText) = singleSlotMatch.Distance <= combinedSlotMatch.Distance
+                        ? (singleSlotMatch, singleWithSlot)
+                        : (combinedSlotMatch, combinedWithSlot);
                     hasBracket = true;
-                    match = FuzzyMatcher.FindClosestMatch(rawText, _catalog.DiscSets);
                 }
             }
 
-            prevRaw = rawText;
+            prevRowText = currentText;
             if (match.Found && match.Distance < 3 && hasBracket)
             {
                 detectedSlot = match.Match;
@@ -150,41 +162,20 @@ public sealed class TesseractDiscOcr : IDisposable
         }
 
         // 4. Substats (up to 4)
-        if (_catalog.SubstatsByRarity.TryGetValue(detectedLevel.Value.Tier, out IReadOnlyList<NormalizedCandidate<DiscSubStat>>? subCandidates))
+        for (; rowIndex < expandedRows.Count; rowIndex++)
         {
-            for (; rowIndex < expandedRows.Count; rowIndex++)
+            (int top, int bottom) = expandedRows[rowIndex];
+            string statNameRaw = OcrRowText(img, top, bottom, 0, splitX, string.Empty);
+            if (IsSubstatSectionBoundary(statNameRaw))
             {
-                (int top, int bottom) = expandedRows[rowIndex];
-                string statNameRaw = OcrRowText(img, top, bottom, 0, splitX, string.Empty);
+                break;
+            }
 
-                FuzzyMatchResult<DiscSubStat> subMatch;
-                string combinedRaw;
-                _engine.SetVariable(WhitelistVariable, SubstatValueWhitelist);
-                try
-                {
-                    (subMatch, combinedRaw) = OcrRow(
-                        img,
-                        top,
-                        bottom,
-                        splitX,
-                        rightWidth,
-                        subCandidates,
-                        statNameRaw);
-                }
-                finally
-                {
-                    _engine.SetVariable(WhitelistVariable, string.Empty);
-                }
-
-                if (subMatch.Found && subMatch.Distance < 3)
-                {
-                    detectedSubs.Add(subMatch.Match!.Value);
-                    if (detectedSubs.Count >= 4)
-                    {
-                        break;
-                    }
-                }
-                else if (combinedRaw.Length > 5)
+            string valueRaw = OcrRowTextWithWhitelist(img, top, bottom, splitX, rightWidth, SubstatValueWhitelist);
+            if (_catalog.TryMatchSubstat(detectedLevel.Value.Tier, statNameRaw, valueRaw, out DiscSubStat matchedSub))
+            {
+                detectedSubs.Add(matchedSub);
+                if (detectedSubs.Count >= 4)
                 {
                     break;
                 }
@@ -221,6 +212,24 @@ public sealed class TesseractDiscOcr : IDisposable
         string normalizedMatched = FuzzyMatcher.Normalize(match.MatchedText);
         int maxAllowedDistance = Math.Min(4, Math.Max(1, normalizedMatched.Length / 3));
         return match.Distance <= maxAllowedDistance;
+    }
+
+    internal static bool IsSubstatSectionBoundary(string statNameRaw)
+    {
+        if (string.IsNullOrWhiteSpace(statNameRaw))
+        {
+            return false;
+        }
+
+        string normalized = FuzzyMatcher.Normalize(statNameRaw);
+        if (normalized.Length == 0)
+        {
+            return false;
+        }
+
+        return normalized.Contains("seteffect", StringComparison.Ordinal) ||
+            FuzzyMatcher.LevenshteinDistanceNormalized(normalized.AsSpan(), "seteffect".AsSpan()) <= 2 ||
+            FuzzyMatcher.LevenshteinDistanceNormalized(normalized.AsSpan(), "view".AsSpan()) <= 1;
     }
 
     internal static List<(int Top, int Bottom)> SegmentTextRows(IReadOnlyList<int> rowInkCounts, int height)
@@ -324,6 +333,25 @@ public sealed class TesseractDiscOcr : IDisposable
         string cleaned = OcrRowText(image, start, stop, xStart, cropWidth, previousRaw);
         FuzzyMatchResult<T> match = FuzzyMatcher.FindClosestMatch(cleaned, candidates);
         return (match, cleaned);
+    }
+
+    private string OcrRowTextWithWhitelist(
+        Bitmap image,
+        int start,
+        int stop,
+        int xStart,
+        int cropWidth,
+        string whitelist)
+    {
+        _engine.SetVariable(WhitelistVariable, whitelist);
+        try
+        {
+            return OcrRowText(image, start, stop, xStart, cropWidth, string.Empty);
+        }
+        finally
+        {
+            _engine.SetVariable(WhitelistVariable, string.Empty);
+        }
     }
 
     private string OcrRowText(
