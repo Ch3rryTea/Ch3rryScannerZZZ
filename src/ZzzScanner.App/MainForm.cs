@@ -14,6 +14,7 @@ public sealed class MainForm : Form
 {
     private const int PauseAutoHotkeyId = 2;
     private const int SidebarContentWidth = 296;
+    private const int MaxLogCharacters = 64_000;
 
     private readonly DiscCatalog _catalog;
     private readonly DiscOcrPipeline _pipeline;
@@ -739,9 +740,17 @@ public sealed class MainForm : Form
         {
             _ = DiscCatalog.LoadFromJson(newDataJson);
 
-            string tempPath = _catalogPath + ".tmp";
-            File.WriteAllText(tempPath, newDataJson);
-            File.Move(tempPath, _catalogPath, overwrite: true);
+            string tempPath = $"{_catalogPath}.{Guid.NewGuid():N}.tmp";
+            try
+            {
+                File.WriteAllText(tempPath, newDataJson);
+                File.Move(tempPath, _catalogPath, overwrite: true);
+            }
+            catch
+            {
+                TryDeleteTempFile(tempPath);
+                throw;
+            }
 
             TrySaveSettings();
             _logger.Info("Updated ArtifactInfo.json; restarting application.");
@@ -1529,5 +1538,36 @@ public sealed class MainForm : Form
         }
 
         _logTextBox.AppendText(line + Environment.NewLine);
+        if (_logTextBox.TextLength > MaxLogCharacters)
+        {
+            string currentText = _logTextBox.Text;
+            int trimStart = currentText.Length - (MaxLogCharacters / 2);
+            int nextNewLine = currentText.IndexOf('\n', trimStart);
+            int cutIndex = nextNewLine >= 0 && nextNewLine + 1 < currentText.Length
+                ? nextNewLine + 1
+                : trimStart;
+            _logTextBox.Text = currentText[cutIndex..];
+            _logTextBox.SelectionStart = _logTextBox.TextLength;
+            _logTextBox.ScrollToCaret();
+        }
+    }
+
+    private static void TryDeleteTempFile(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup of failed temp write.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of failed temp write.
+        }
     }
 }

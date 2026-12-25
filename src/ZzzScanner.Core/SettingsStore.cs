@@ -72,8 +72,35 @@ public sealed class SettingsStore
         }
 
         string json = JsonSerializer.Serialize(settings.Normalized(), SerializerOptions);
-        string tempPath = _filePath + ".tmp";
-        File.WriteAllText(tempPath, json);
-        File.Move(tempPath, _filePath, overwrite: true);
+        string tempPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _filePath, overwrite: true);
+        }
+        catch
+        {
+            TryDeleteTempFile(tempPath);
+            throw;
+        }
+    }
+
+    private static void TryDeleteTempFile(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup of failed temp write.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of failed temp write.
+        }
     }
 }
