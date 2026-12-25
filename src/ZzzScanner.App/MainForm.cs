@@ -1,7 +1,9 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.Media;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using ZzzScanner.Core;
 using ZzzScanner.Platform.Windows;
 using ZzzScanner.Vision;
@@ -27,6 +29,8 @@ public sealed class MainForm : Form
     private readonly List<Disc> _scannedDiscs = [];
     private readonly ToolTip _toolTip = new();
     private readonly Icon? _appIcon;
+    private readonly Font _boldFont;
+    private readonly Font _monoFont;
 
     private readonly Button _prepareAutoButton;
     private readonly Button _startAutoButton;
@@ -55,6 +59,7 @@ public sealed class MainForm : Form
     private Rectangle _savedScreenGameArea = Rectangle.Empty;
     private Rectangle _savedScreenDiscArea = Rectangle.Empty;
     private bool _isAutoScanPrepared;
+    private bool _isManualCaptureInProgress;
     private int _lastFailedScanCount;
     private bool _rememberSettings = true;
     private string _ignoredDataVersion = string.Empty;
@@ -106,6 +111,9 @@ public sealed class MainForm : Form
         {
             Icon = _appIcon;
         }
+
+        _boldFont = new Font(Font, FontStyle.Bold);
+        _monoFont = new Font("Consolas", 9.5f);
 
         Size = new Size(920, 630);
         MinimumSize = new Size(840, 600);
@@ -160,7 +168,7 @@ public sealed class MainForm : Form
         {
             Text = isAdmin ? "Admin: OK" : "Admin: Required",
             AutoSize = true,
-            Font = new Font(Font, FontStyle.Bold),
+            Font = _boldFont,
             ForeColor = isAdmin ? Color.DarkGreen : Color.Firebrick,
             Margin = new Padding(0, 0, 6, 0),
         };
@@ -168,7 +176,7 @@ public sealed class MainForm : Form
         _storedCountLabel = new Label
         {
             AutoSize = true,
-            Font = new Font(Font, FontStyle.Bold),
+            Font = _boldFont,
             Margin = new Padding(0),
         };
 
@@ -256,7 +264,7 @@ public sealed class MainForm : Form
             Multiline = true,
             ReadOnly = true,
             ScrollBars = ScrollBars.Vertical,
-            Font = new Font("Consolas", 9.5f),
+            Font = _monoFont,
         };
 
         rightLayout.Controls.Add(_previewBox, 0, 0);
@@ -309,6 +317,8 @@ public sealed class MainForm : Form
             _pauseAutoHotkey?.Dispose();
             _toolTip.Dispose();
             _appIcon?.Dispose();
+            _boldFont.Dispose();
+            _monoFont.Dispose();
             _previewBox.Image?.Dispose();
         }
 
@@ -460,6 +470,11 @@ public sealed class MainForm : Form
                 MessageBoxIcon.Warning);
         }
 
+        if (IsDisposed || Disposing)
+        {
+            return;
+        }
+
         if (_checkVersionUpdatesCheck.Checked || _checkDataUpdatesCheck.Checked)
         {
             await RunUpdateCheckAsync(isManual: false);
@@ -480,11 +495,7 @@ public sealed class MainForm : Form
     {
         _activeCoordinator?.RequestHardStop();
         _pauseAutoHotkey?.Unregister();
-
-        if (_rememberSettings)
-        {
-            TrySaveSettings();
-        }
+        TrySaveSettings();
     }
 
     private async void OnCheckUpdatesClick(object? sender, EventArgs e)
@@ -508,6 +519,10 @@ public sealed class MainForm : Form
                 LastUpdateCheckDate: _lastUpdateCheckDate);
 
             UpdateCheckResult result = await _updateChecker.CheckForUpdatesAsync(options);
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
 
             foreach (string warning in result.Warnings)
             {
@@ -525,7 +540,10 @@ public sealed class MainForm : Form
             {
                 using var prompt = new UpdatePromptDialog(result.ProgramUpdate, result.DataUpdate);
                 prompt.ShowDialog(this);
-                HandleUpdatePromptOutcome(prompt.Outcome);
+                if (!IsDisposed && !Disposing)
+                {
+                    HandleUpdatePromptOutcome(prompt.Outcome);
+                }
             }
             else if (isManual)
             {
@@ -537,11 +555,24 @@ public sealed class MainForm : Form
                     MessageBoxIcon.Information);
             }
         }
+        catch (Exception ex)
+        {
+            _logger.Error($"Update check failed: {ex.Message}");
+            if (isManual && !IsDisposed && !Disposing)
+            {
+                MessageBox.Show(
+                    this,
+                    $"Update check failed: {ex.Message}",
+                    "Ch3rryScanner — Update Checker",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+        }
         finally
         {
-            if (!IsDisposed)
+            if (!IsDisposed && !Disposing)
             {
-                _checkUpdatesButton.Enabled = true;
+                _checkUpdatesButton.Enabled = _activeCoordinator is null && !_isManualCaptureInProgress;
             }
         }
     }
@@ -568,17 +599,50 @@ public sealed class MainForm : Form
 
         if (outcome.OpenReleasePage && outcome.ReleasePageUri is not null)
         {
-            TrySaveSettings();
-            using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
+            if (!GitHubUpdateChecker.IsTrustedReleasePageUri(outcome.ReleasePageUri))
             {
-                UseShellExecute = true,
-            });
-            Application.Exit();
+                _logger.Warn($"Blocked untrusted release URL: {outcome.ReleasePageUri}");
+                return;
+            }
+
+            TrySaveSettings();
+            try
+            {
+                using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
+                {
+                    UseShellExecute = true,
+                });
+            }
+            catch (Win32Exception ex)
+            {
+                _logger.Error($"Failed to open release page: {ex.Message}");
+                MessageBox.Show(
+                    this,
+                    $"Could not open the release page in your browser: {ex.Message}",
+                    "Open Release Page Failed",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
         }
     }
 
     private void ApplyDataUpdateAndRestart(string newDataJson)
     {
+        if (_scannedDiscs.Count > 0)
+        {
+            DialogResult confirm = MessageBox.Show(
+                this,
+                $"You have {_scannedDiscs.Count} unexported scanned disc(s). Updating game data will restart Ch3rryScanner and clear them.{Environment.NewLine}{Environment.NewLine}Continue and restart?",
+                "Unsaved Scanned Discs",
+                MessageBoxButtons.YesNo,
+                MessageBoxIcon.Warning);
+
+            if (confirm != DialogResult.Yes)
+            {
+                return;
+            }
+        }
+
         try
         {
             _ = DiscCatalog.LoadFromJson(newDataJson);
@@ -642,49 +706,149 @@ public sealed class MainForm : Form
         }
     }
 
-    private void OnPrepareAutoClick(object? sender, EventArgs e)
+    private async void OnPrepareAutoClick(object? sender, EventArgs e)
     {
-        CaptureAndScanCurrentDisc(addToStoredList: false);
+        await CaptureAndScanCurrentDiscAsync(addToStoredList: false);
     }
 
-    private void OnAddDiscClick(object? sender, EventArgs e)
+    private async void OnAddDiscClick(object? sender, EventArgs e)
     {
-        CaptureAndScanCurrentDisc(addToStoredList: true);
+        await CaptureAndScanCurrentDiscAsync(addToStoredList: true);
     }
 
-    private void CaptureAndScanCurrentDisc(bool addToStoredList)
+    private async Task CaptureAndScanCurrentDiscAsync(bool addToStoredList)
     {
+        if (_activeCoordinator is not null || _isManualCaptureInProgress)
+        {
+            return;
+        }
+
         string actionName = addToStoredList ? "Add Disc" : "Prepare Auto Scan";
+        _isManualCaptureInProgress = true;
+        SetControlsForBusyCapture(isBusy: true);
+
+        string? screenDebugPath = _saveDebugImagesCheck.Checked
+            ? BuildDebugImagePath("screen")
+            : null;
+        IntPtr formHandle = Handle;
 
         try
         {
-            bool attached = _windowTracker.TryAttachGameProcess();
-            Rectangle captureBounds = Rectangle.Empty;
-            bool hasDirectBounds = false;
+            (Bitmap cardBitmap, Rectangle screenGameBounds, Rectangle screenDiscBounds, DiscScanResult result) =
+                await Task.Run(() => CaptureAndScanDiscOnWorker(screenDebugPath, formHandle));
 
-            if (attached)
+            using (cardBitmap)
             {
-                _windowTracker.BringGameToFront();
-                hasDirectBounds = _windowTracker.TryGetGameBounds(out captureBounds);
+                if (IsDisposed || Disposing)
+                {
+                    return;
+                }
+
+                _savedScreenGameArea = screenGameBounds;
+                _savedScreenDiscArea = screenDiscBounds;
+
+                UpdatePreview(cardBitmap);
+                _logger.Info($"Captured disc area ({screenDiscBounds.Width}x{screenDiscBounds.Height}px).");
+
+                if (result.IsSuccess && result.Disc is not null)
+                {
+                    _isAutoScanPrepared = true;
+                    SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
+
+                    if (addToStoredList)
+                    {
+                        _scannedDiscs.Add(result.Disc);
+                        UpdateStoredCountAndButtons();
+                        _logger.Info(
+                            $"Added {result.Disc.SetAndSlot?.PlainText} ({result.Disc.LevelAndRarity?.PlainText}) " +
+                            $"via '{result.UsedPass}'. Total stored: {_scannedDiscs.Count}.");
+                    }
+                    else
+                    {
+                        _logger.Info(
+                            $"Prepared OK — detected {result.Disc.SetAndSlot?.PlainText} ({result.Disc.LevelAndRarity?.PlainText}) " +
+                            $"via '{result.UsedPass}' (not added to stored list). Ready for Auto Scan.");
+                    }
+                }
+                else
+                {
+                    if (!addToStoredList)
+                    {
+                        _isAutoScanPrepared = false;
+                        SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
+                    }
+
+                    _logger.Warn($"{actionName} OCR failed: {result.Validation.Message}");
+                    foreach (string diag in result.Diagnostics)
+                    {
+                        _logger.Warn($"  {diag}");
+                    }
+                }
             }
-
-            string? screenDebugPath = _saveDebugImagesCheck.Checked
-                ? BuildDebugImagePath("screen")
-                : null;
-
-            using Bitmap rawFrame = hasDirectBounds
-                ? Win32ScreenCapture.CaptureRegion(captureBounds, screenDebugPath)
-                : Win32ScreenCapture.CapturePrimaryScreen(screenDebugPath);
-
-            if (attached)
+        }
+        catch (InvalidOperationException ex)
+        {
+            HandleManualCaptureFailure(actionName, addToStoredList, ex.Message, showDialog: true);
+        }
+        catch (IOException ex)
+        {
+            HandleManualCaptureFailure(actionName, addToStoredList, $"I/O error: {ex.Message}", showDialog: true);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            HandleManualCaptureFailure(actionName, addToStoredList, $"Access denied: {ex.Message}", showDialog: true);
+        }
+        catch (Win32Exception ex)
+        {
+            HandleManualCaptureFailure(actionName, addToStoredList, $"Screen capture error: {ex.Message}", showDialog: true);
+        }
+        catch (ExternalException ex)
+        {
+            HandleManualCaptureFailure(actionName, addToStoredList, $"Graphics capture error: {ex.Message}", showDialog: true);
+        }
+        catch (Exception ex)
+        {
+            HandleManualCaptureFailure(actionName, addToStoredList, $"Unexpected error: {ex.Message}", showDialog: true);
+        }
+        finally
+        {
+            _isManualCaptureInProgress = false;
+            if (!IsDisposed && !Disposing)
             {
-                GameWindowTracker.BringWindowToFront(Handle);
+                SetControlsForBusyCapture(isBusy: false);
             }
+        }
+    }
 
-            var relativeGameRect = new Rectangle(0, 0, rawFrame.Width, rawFrame.Height);
-            Rectangle relativeDiscRect = DiscRegionDetector.FindDiscArea(rawFrame, relativeGameRect);
+    private (Bitmap CardBitmap, Rectangle ScreenGameBounds, Rectangle ScreenDiscBounds, DiscScanResult ScanResult)
+        CaptureAndScanDiscOnWorker(string? screenDebugPath, IntPtr formHandle)
+    {
+        bool attached = _windowTracker.TryAttachGameProcess();
+        Rectangle captureBounds = Rectangle.Empty;
+        bool hasDirectBounds = false;
 
-            using var cardBitmap = new Bitmap(relativeDiscRect.Width, relativeDiscRect.Height);
+        if (attached)
+        {
+            _windowTracker.BringGameToFront();
+            hasDirectBounds = _windowTracker.TryGetGameBounds(out captureBounds);
+        }
+
+        using Bitmap rawFrame = hasDirectBounds
+            ? Win32ScreenCapture.CaptureRegion(captureBounds, screenDebugPath)
+            : Win32ScreenCapture.CapturePrimaryScreen(screenDebugPath);
+
+        if (attached)
+        {
+            GameWindowTracker.BringWindowToFront(formHandle);
+        }
+
+        var relativeGameRect = new Rectangle(0, 0, rawFrame.Width, rawFrame.Height);
+        Rectangle relativeDiscRect = DiscRegionDetector.FindDiscArea(rawFrame, relativeGameRect);
+
+        Bitmap? cardBitmap = null;
+        try
+        {
+            cardBitmap = new Bitmap(relativeDiscRect.Width, relativeDiscRect.Height);
             using (var g = Graphics.FromImage(cardBitmap))
             {
                 g.DrawImage(rawFrame, 0, 0, relativeDiscRect, GraphicsUnit.Pixel);
@@ -694,75 +858,41 @@ public sealed class MainForm : Form
                 ? captureBounds
                 : Win32ScreenCapture.GetPrimaryScreenBounds();
 
-            _savedScreenGameArea = screenGameBounds;
-            _savedScreenDiscArea = new Rectangle(
+            var screenDiscBounds = new Rectangle(
                 screenGameBounds.X + relativeDiscRect.X,
                 screenGameBounds.Y + relativeDiscRect.Y,
                 relativeDiscRect.Width,
                 relativeDiscRect.Height);
 
-            UpdatePreview(cardBitmap);
-            _logger.Info($"Captured disc area ({relativeDiscRect.Width}x{relativeDiscRect.Height}px).");
-
             DiscScanResult result = _pipeline.ScanDiscCard(cardBitmap);
-            if (result.IsSuccess && result.Disc is not null)
-            {
-                _isAutoScanPrepared = true;
-                _startAutoButton.Enabled = true;
-                SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
-
-                if (addToStoredList)
-                {
-                    _scannedDiscs.Add(result.Disc);
-                    UpdateStoredCountAndButtons();
-                    _logger.Info(
-                        $"Added {result.Disc.SetAndSlot?.PlainText} ({result.Disc.LevelAndRarity?.PlainText}) " +
-                        $"via '{result.UsedPass}'. Total stored: {_scannedDiscs.Count}.");
-                }
-                else
-                {
-                    _logger.Info(
-                        $"Prepared OK — detected {result.Disc.SetAndSlot?.PlainText} ({result.Disc.LevelAndRarity?.PlainText}) " +
-                        $"via '{result.UsedPass}' (not added to stored list). Ready for Auto Scan.");
-                }
-            }
-            else
-            {
-                if (!addToStoredList)
-                {
-                    _isAutoScanPrepared = false;
-                    _startAutoButton.Enabled = false;
-                    SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
-                }
-
-                _logger.Warn($"{actionName} OCR failed: {result.Validation.Message}");
-                foreach (string diag in result.Diagnostics)
-                {
-                    _logger.Warn($"  {diag}");
-                }
-            }
+            Bitmap completedBitmap = cardBitmap;
+            cardBitmap = null;
+            return (completedBitmap, screenGameBounds, screenDiscBounds, result);
         }
-        catch (InvalidOperationException ex)
+        finally
         {
-            if (!addToStoredList)
-            {
-                _isAutoScanPrepared = false;
-                _startAutoButton.Enabled = false;
-                SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
-            }
-
-            _logger.Error($"{actionName} failed: {ex.Message}");
-            MessageBox.Show(this, ex.Message, $"{actionName} Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            cardBitmap?.Dispose();
         }
-        catch (IOException ex)
+    }
+
+    private void HandleManualCaptureFailure(string actionName, bool addToStoredList, string message, bool showDialog)
+    {
+        if (!addToStoredList && !IsDisposed && !Disposing)
         {
-            _logger.Error($"{actionName} I/O error: {ex.Message}");
+            _isAutoScanPrepared = false;
+            SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
+        }
+
+        _logger.Error($"{actionName} failed: {message}");
+        if (showDialog && !IsDisposed && !Disposing)
+        {
+            MessageBox.Show(this, message, $"{actionName} Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
     }
 
     private async void OnStartAutoClick(object? sender, EventArgs e)
     {
-        if (_activeCoordinator is not null)
+        if (_activeCoordinator is not null || _isManualCaptureInProgress)
         {
             return;
         }
@@ -786,6 +916,11 @@ public sealed class MainForm : Form
                 "Preparation Required",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
+            return;
+        }
+
+        if (!TryRevalidateGameWindowBeforeAutoScan())
+        {
             return;
         }
 
@@ -824,6 +959,11 @@ public sealed class MainForm : Form
 
         var progress = new Progress<AutoScanProgress>(p =>
         {
+            if (IsDisposed || Disposing || !ReferenceEquals(_activeCoordinator, coordinator))
+            {
+                return;
+            }
+
             SetAutoStatus(
                 $"Auto-Scan: {p.State} | Cap: {p.CapturedCount}, OK: {p.SucceededCount}, Fail: {p.FailedCount}",
                 SystemColors.ControlText,
@@ -836,6 +976,10 @@ public sealed class MainForm : Form
         {
             _logger.Info($"Starting auto-scan with {workerCount} OCR worker(s)...");
             result = await coordinator.RunAsync(options, progress);
+            if (IsDisposed || Disposing)
+            {
+                return;
+            }
 
             _scannedDiscs.AddRange(result.Discs);
             _lastFailedScanCount += result.FailedCount;
@@ -847,29 +991,109 @@ public sealed class MainForm : Form
         }
         catch (InvalidOperationException ex)
         {
+            _logger.Error($"Auto-scan stopped: {ex.Message}");
+            if (!IsDisposed && !Disposing)
+            {
+                GameWindowTracker.BringWindowToFront(Handle);
+                MessageBox.Show(this, ex.Message, "Auto-Scan Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            }
+        }
+        catch (Exception ex)
+        {
             _logger.Error($"Auto-scan error: {ex.Message}");
-            MessageBox.Show(this, ex.Message, "Auto-Scan Error", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            if (!IsDisposed && !Disposing)
+            {
+                GameWindowTracker.BringWindowToFront(Handle);
+                MessageBox.Show(this, $"Auto-scan encountered an error: {ex.Message}", "Auto-Scan Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+            }
         }
         finally
         {
             _pauseAutoHotkey?.Dispose();
             _pauseAutoHotkey = null;
             _activeCoordinator = null;
-            SetControlsForAutoScan(isActive: false);
-            if (_isAutoScanPrepared)
+
+            if (!IsDisposed && !Disposing)
             {
-                SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
-            }
-            else
-            {
-                SetAutoStatus("Auto-Scan: Not prepared", SystemColors.ControlText, bold: false);
+                SetControlsForAutoScan(isActive: false);
+                if (_isAutoScanPrepared)
+                {
+                    SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
+                }
+                else
+                {
+                    SetAutoStatus("Auto-Scan: Not prepared", SystemColors.ControlText, bold: false);
+                }
             }
         }
 
-        if (result is not null && !IsDisposed)
+        if (result is not null && !IsDisposed && !Disposing)
         {
             NotifyAutoScanCompleted(result);
         }
+    }
+
+    private bool TryRevalidateGameWindowBeforeAutoScan()
+    {
+        if (!_windowTracker.Enabled)
+        {
+            return true;
+        }
+
+        if (!_windowTracker.IsGameWindowValid() && !_windowTracker.TryAttachGameProcess())
+        {
+            _isAutoScanPrepared = false;
+            _startAutoButton.Enabled = false;
+            SetAutoStatus("Auto-Scan: Game not found", Color.Firebrick, bold: false);
+            MessageBox.Show(
+                this,
+                "Zenless Zone Zero is no longer running or its window could not be found. Open the game and run 'Prepare Auto Scan' again.",
+                "Game Window Not Found",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return false;
+        }
+
+        if (!_windowTracker.TryGetGameBounds(out Rectangle currentGameBounds))
+        {
+            MessageBox.Show(
+                this,
+                "Could not read the Zenless Zone Zero window bounds (the game may be minimized). Restore the game window and try again.",
+                "Game Window Unavailable",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return false;
+        }
+
+        if (currentGameBounds.Width != _savedScreenGameArea.Width ||
+            currentGameBounds.Height != _savedScreenGameArea.Height)
+        {
+            _isAutoScanPrepared = false;
+            _startAutoButton.Enabled = false;
+            SetAutoStatus("Auto-Scan: Re-prepare required", Color.Firebrick, bold: false);
+            MessageBox.Show(
+                this,
+                "Zenless Zone Zero was resized since 'Prepare Auto Scan'. Run 'Prepare Auto Scan' again before starting.",
+                "Game Window Resized",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return false;
+        }
+
+        if (currentGameBounds.Location != _savedScreenGameArea.Location)
+        {
+            int dx = currentGameBounds.X - _savedScreenGameArea.X;
+            int dy = currentGameBounds.Y - _savedScreenGameArea.Y;
+            _savedScreenGameArea = currentGameBounds;
+            _savedScreenDiscArea = new Rectangle(
+                _savedScreenDiscArea.X + dx,
+                _savedScreenDiscArea.Y + dy,
+                _savedScreenDiscArea.Width,
+                _savedScreenDiscArea.Height);
+            _logger.Info($"Adjusted saved scan coordinates after game window moved to ({currentGameBounds.X}, {currentGameBounds.Y}).");
+        }
+
+        return true;
     }
 
     private void NotifyAutoScanCompleted(AutoScanResult result)
@@ -956,15 +1180,26 @@ public sealed class MainForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
 
-            using var explorer = Process.Start(new ProcessStartInfo("explorer.exe", _resultsDirectory)
+            var explorerStartInfo = new ProcessStartInfo("explorer.exe")
             {
-                UseShellExecute = true,
-            });
+                UseShellExecute = false,
+            };
+            explorerStartInfo.ArgumentList.Add(_resultsDirectory);
+            using var explorer = Process.Start(explorerStartInfo);
         }
         catch (IOException ex)
         {
             _logger.Error($"Export failed: {ex.Message}");
             MessageBox.Show(this, $"Failed to write export file: {ex.Message}", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.Error($"Export access denied: {ex.Message}");
+            MessageBox.Show(this, $"Access denied writing export file: {ex.Message}", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
+        }
+        catch (Win32Exception ex)
+        {
+            _logger.Warn($"Export succeeded, but Explorer could not be opened: {ex.Message}");
         }
     }
 
@@ -990,6 +1225,19 @@ public sealed class MainForm : Form
             UpdateStoredCountAndButtons();
             _logger.Info($"Cleared {count} disc(s).");
         }
+    }
+
+    private void SetControlsForBusyCapture(bool isBusy)
+    {
+        _prepareAutoButton.Enabled = !isBusy;
+        _startAutoButton.Enabled = !isBusy && _isAutoScanPrepared && _savedScreenDiscArea != Rectangle.Empty;
+        _addDiscButton.Enabled = !isBusy;
+        _checkUpdatesButton.Enabled = !isBusy;
+        _resetSettingsButton.Enabled = !isBusy;
+
+        bool hasStored = !isBusy && _scannedDiscs.Count > 0;
+        _clearButton.Enabled = hasStored;
+        _exportZodButton.Enabled = hasStored;
     }
 
     private void SetControlsForAutoScan(bool isActive)
@@ -1038,16 +1286,7 @@ public sealed class MainForm : Form
     {
         _autoStatusLabel.Text = text;
         _autoStatusLabel.ForeColor = color;
-        FontStyle targetStyle = bold ? FontStyle.Bold : FontStyle.Regular;
-        if (_autoStatusLabel.Font.Style != targetStyle)
-        {
-            Font oldFont = _autoStatusLabel.Font;
-            _autoStatusLabel.Font = new Font(Font, targetStyle);
-            if (!ReferenceEquals(oldFont, Font))
-            {
-                oldFont.Dispose();
-            }
-        }
+        _autoStatusLabel.Font = bold ? _boldFont : Font;
     }
 
     private void UpdatePreview(Bitmap cardBitmap)
@@ -1090,6 +1329,11 @@ public sealed class MainForm : Form
 
     private void TrySaveSettings()
     {
+        if (!_rememberSettings)
+        {
+            return;
+        }
+
         try
         {
             _settingsStore.Save(ReadCurrentSettings());
@@ -1107,7 +1351,7 @@ public sealed class MainForm : Form
     private void UpdateStoredCountAndButtons()
     {
         _storedCountLabel.Text = $"| Stored Discs: {_scannedDiscs.Count}";
-        bool hasStored = _activeCoordinator is null && _scannedDiscs.Count > 0;
+        bool hasStored = _activeCoordinator is null && !_isManualCaptureInProgress && _scannedDiscs.Count > 0;
         _clearButton.Enabled = hasStored;
         _exportZodButton.Enabled = hasStored;
     }
@@ -1120,14 +1364,26 @@ public sealed class MainForm : Form
 
     private void AppendLogLine(string line)
     {
-        if (IsDisposed)
+        if (IsDisposed || Disposing || !IsHandleCreated)
         {
             return;
         }
 
         if (InvokeRequired)
         {
-            BeginInvoke(new Action<string>(AppendLogLine), line);
+            try
+            {
+                BeginInvoke(new Action<string>(AppendLogLine), line);
+            }
+            catch (ObjectDisposedException)
+            {
+                // Form closed while background thread was logging.
+            }
+            catch (InvalidOperationException)
+            {
+                // Handle was destroyed before BeginInvoke executed.
+            }
+
             return;
         }
 
