@@ -16,6 +16,7 @@ public sealed class AutoScanCoordinator
 
     private Action? _cancelHardAction;
     private TaskCompletionSource<bool>? _pauseGate;
+    private bool _isRunActive;
     private bool _needsRefocusAfterResume;
     private volatile bool _isPaused;
     private volatile bool _softStopRequested;
@@ -103,6 +104,7 @@ public sealed class AutoScanCoordinator
     public void RequestHardStop()
     {
         TaskCompletionSource<bool>? gateToRelease;
+        Action? cancelAction;
         lock (_stateLock)
         {
             _hardStopRequested = true;
@@ -112,10 +114,11 @@ public sealed class AutoScanCoordinator
             _state = AutoScanState.Cancelled;
             gateToRelease = _pauseGate;
             _pauseGate = null;
-            _cancelHardAction?.Invoke();
+            cancelAction = _cancelHardAction;
         }
 
         gateToRelease?.TrySetResult(false);
+        cancelAction?.Invoke();
     }
 
     public async Task<AutoScanResult> RunAsync(
@@ -161,6 +164,12 @@ public sealed class AutoScanCoordinator
 
         lock (_stateLock)
         {
+            if (_isRunActive)
+            {
+                throw new InvalidOperationException("An auto-scan is already running on this coordinator.");
+            }
+
+            _isRunActive = true;
             _cancelHardAction = SafeCancelLinkedCts;
             _softStopRequested = false;
             _hardStopRequested = false;
@@ -173,7 +182,7 @@ public sealed class AutoScanCoordinator
         CancellationToken hardCt = linkedCts.Token;
         var channel = Channel.CreateBounded<ICapturedFrame>(new BoundedChannelOptions(ChannelCapacity)
         {
-            SingleWriter = true,
+            SingleWriter = false,
             SingleReader = false,
             FullMode = BoundedChannelFullMode.Wait,
         });
@@ -306,6 +315,7 @@ public sealed class AutoScanCoordinator
         {
             lock (_stateLock)
             {
+                _isRunActive = false;
                 _cancelHardAction = null;
                 _pauseGate = null;
                 _isPaused = false;
@@ -435,6 +445,8 @@ public sealed class AutoScanCoordinator
             }
         }
 
+        hardCt.ThrowIfCancellationRequested();
+
         if (shouldRefocus)
         {
             _captureAdapter.BringGameToFront();
@@ -449,6 +461,7 @@ public sealed class AutoScanCoordinator
         Action<string> report,
         CancellationToken hardCt)
     {
+        hardCt.ThrowIfCancellationRequested();
         _captureAdapter.BringGameToFront();
         await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
 
@@ -616,6 +629,7 @@ public sealed class AutoScanCoordinator
         AutoScanOptions options,
         CancellationToken hardCt)
     {
+        hardCt.ThrowIfCancellationRequested();
         _captureAdapter.LeftClick(pt);
         await DelayIfPositiveAsync(options.ClickSleepWaitMs, hardCt).ConfigureAwait(false);
 
@@ -715,6 +729,9 @@ public sealed class AutoScanCoordinator
         return false;
     }
 
-    private static Task DelayIfPositiveAsync(int delayMs, CancellationToken ct) =>
-        delayMs > 0 ? Task.Delay(delayMs, ct) : Task.CompletedTask;
+    private static Task DelayIfPositiveAsync(int delayMs, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
+        return delayMs > 0 ? Task.Delay(delayMs, ct) : Task.CompletedTask;
+    }
 }
