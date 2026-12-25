@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>ZzzScanner.Core</RootNamespace>
+    <AssemblyName>ZzzScanner.Core</AssemblyName>
+  </PropertyGroup>
+</Project>

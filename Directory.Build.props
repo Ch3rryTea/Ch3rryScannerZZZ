@@ -1,0 +1,10 @@
+<Project>
+  <!-- Guard ensures LegacyCode/ is never affected if opened locally inside Ch3rryScanner -->
+  <PropertyGroup Condition="!$(MSBuildProjectDirectory.Contains('LegacyCode'))">
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AnalysisLevel>latest-recommended</AnalysisLevel>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+</Project>

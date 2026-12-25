@@ -1,0 +1,38 @@
+# Read-only legacy reference folder (never commit or mix into new builds)
+LegacyCode/
+
+# .NET / Visual Studio build outputs & caches
+[Bb]in/
+[Oo]bj/
+[Ll]og/
+[Ll]ogs/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.cache
+project.lock.json
+project.fragment.lock.json
+artifacts/
+
+# Test results & coverage
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# User settings, secrets, and runtime OCR dumps
+settings.json
+.env
+*.env
+*.log
+DebugImages/
+CapturedImages/
+ScannerOutput/
+
+# OS metadata
+Thumbs.db
+ehthumbs.db
+Desktop.ini
+.DS_Store
