@@ -494,7 +494,6 @@ public sealed class AutoScanCoordinator
 
         string? lastRowHash = null;
         List<string> prevRowHashes = [];
-        var pendingScrolledRows = new Queue<List<GridPoint>>();
 
         int currRowNum = 0;
         while (currRowNum < rowCount && !_softStopRequested)
@@ -548,13 +547,7 @@ public sealed class AutoScanCoordinator
 
                 if (currRowNum == rowCount - 2 && rowCount > 2)
                 {
-                    if (pendingScrolledRows.Count > 0)
-                    {
-                        enqueue = true;
-                        increment = false;
-                        shouldScroll = false;
-                    }
-                    else if (string.Equals(thisRowHash, lastRowHash, StringComparison.Ordinal))
+                    if (string.Equals(thisRowHash, lastRowHash, StringComparison.Ordinal))
                     {
                         enqueue = false;
                         increment = true;
@@ -606,11 +599,7 @@ public sealed class AutoScanCoordinator
                 lastRowHash = thisRowHash;
                 prevRowHashes = thisRowHashes;
 
-                if (pendingScrolledRows.Count > 0 && !_softStopRequested)
-                {
-                    equalizedGrid[currRowNum] = pendingScrolledRows.Dequeue();
-                }
-                else if (shouldScroll && !_softStopRequested)
+                if (shouldScroll && !_softStopRequested)
                 {
                     bool scrolled = await TryScrollAndUpdateGridAsync(
                         options,
@@ -621,7 +610,6 @@ public sealed class AutoScanCoordinator
                         rowCount,
                         baseScrollRowY,
                         prevRowHashes,
-                        pendingScrolledRows,
                         report,
                         hardCt).ConfigureAwait(false);
 
@@ -688,7 +676,6 @@ public sealed class AutoScanCoordinator
         int rowCount,
         int baseScrollRowY,
         IReadOnlyList<string> prevRowHashes,
-        Queue<List<GridPoint>> pendingScrolledRows,
         Action<string> report,
         CancellationToken hardCt)
     {
@@ -724,6 +711,8 @@ public sealed class AutoScanCoordinator
                 continue;
             }
 
+            // Probe only candidateRow at baseScrollRowY; never click upper/clipped rows above it,
+            // because clicking a partially clipped top row in ZZZ auto-scrolls the inventory upward.
             bool rowChanged = await HasRowChangedAsync(candidateRow, prevRowHashes, options, report, hardCt)
                 .ConfigureAwait(false);
             if (_softStopRequested)
@@ -733,29 +722,7 @@ public sealed class AutoScanCoordinator
 
             if (rowChanged)
             {
-                int matchedPrevIdx = -1;
-                for (int searchIdx = bestRowIdx - 1; searchIdx >= 0; searchIdx--)
-                {
-                    if (await DoesRowMatchHashesAsync(recheckGrid[searchIdx], prevRowHashes, options, report, hardCt)
-                            .ConfigureAwait(false))
-                    {
-                        matchedPrevIdx = searchIdx;
-                        break;
-                    }
-
-                    if (_softStopRequested)
-                    {
-                        return false;
-                    }
-                }
-
-                int firstUnscannedIdx = matchedPrevIdx >= 0 ? matchedPrevIdx + 1 : bestRowIdx;
-                equalizedGrid[currRowNum] = recheckGrid[firstUnscannedIdx].ToList();
-                for (int r = firstUnscannedIdx + 1; r <= bestRowIdx; r++)
-                {
-                    pendingScrolledRows.Enqueue(recheckGrid[r].ToList());
-                }
-
+                equalizedGrid[currRowNum] = candidateRow.ToList();
                 if (bestRowIdx + 1 < recheckGrid.Count)
                 {
                     equalizedGrid[rowCount - 1] = recheckGrid[bestRowIdx + 1].ToList();
@@ -802,36 +769,6 @@ public sealed class AutoScanCoordinator
         }
 
         return false;
-    }
-
-    private async Task<bool> DoesRowMatchHashesAsync(
-        IReadOnlyList<GridPoint> row,
-        IReadOnlyList<string> expectedHashes,
-        AutoScanOptions options,
-        Action<string> report,
-        CancellationToken hardCt)
-    {
-        if (row.Count == 0 || row.Count != expectedHashes.Count)
-        {
-            return false;
-        }
-
-        for (int col = 0; col < row.Count; col++)
-        {
-            if (_softStopRequested)
-            {
-                return false;
-            }
-
-            using ICapturedFrame? probe = await CapturePointAsync(row[col], options, report, hardCt)
-                .ConfigureAwait(false);
-            if (probe is null || !string.Equals(probe.Hash, expectedHashes[col], StringComparison.Ordinal))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 
     private async Task ExecuteInputWithFocusRecoveryAsync(

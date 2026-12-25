@@ -560,11 +560,12 @@ public sealed class AutoScanCoordinatorTests
     }
 
     [Fact]
-    public async Task RunAsync_ScrollJumpsTwoRows_DetectsAndScansIntermediateRowWithoutSkipping()
+    public async Task RunAsync_AfterScrollWithClippedTopRow_NeverClicksUpperRowsAndAlwaysScrollsDown()
     {
         var adapter = new FakeAutoScanAdapter(
             rowsPerScroll:
             [
+                // Initial unclipped 4-row grid (baseScrollRowY = 300).
                 new Dictionary<GridPoint, string>
                 {
                     [new GridPoint(100, 100)] = "D1",
@@ -576,18 +577,30 @@ public sealed class AutoScanCoordinatorTests
                     [new GridPoint(100, 400)] = "D7",
                     [new GridPoint(200, 400)] = "D8",
                 },
+                // After 1 scroll down: clipped Lv.15 row appears at Y=40 above the 4 full rows.
                 new Dictionary<GridPoint, string>
                 {
-                    [new GridPoint(100, 100)] = "D5",
-                    [new GridPoint(200, 100)] = "D6",
-                    [new GridPoint(100, 200)] = "D7",
-                    [new GridPoint(200, 200)] = "D8",
-                    [new GridPoint(100, 300)] = "D9",
-                    [new GridPoint(200, 300)] = "D10",
-                    [new GridPoint(100, 400)] = "D11",
-                    [new GridPoint(200, 400)] = "D12",
+                    [new GridPoint(100, 40)] = "CLIPPED_TOP_1",
+                    [new GridPoint(200, 40)] = "CLIPPED_TOP_2",
+                    [new GridPoint(100, 100)] = "D3",
+                    [new GridPoint(200, 100)] = "D4",
+                    [new GridPoint(100, 200)] = "D5",
+                    [new GridPoint(200, 200)] = "D6",
+                    [new GridPoint(100, 300)] = "D7",
+                    [new GridPoint(200, 300)] = "D8",
+                    [new GridPoint(100, 400)] = "D9",
+                    [new GridPoint(200, 400)] = "D10",
                 },
             ]);
+
+        var clickedAfterFirstScroll = new List<GridPoint>();
+        adapter.OnBeforeClick = pt =>
+        {
+            if (adapter.ScrollNotchesHistory.Count > 0)
+            {
+                clickedAfterFirstScroll.Add(pt);
+            }
+        };
 
         var factory = new FakeWorkerFactory();
         var coordinator = new AutoScanCoordinator(adapter, factory);
@@ -596,17 +609,11 @@ public sealed class AutoScanCoordinatorTests
 
         Assert.False(result.WasHardCancelled);
         Assert.False(result.WasSoftCancelled);
-        Assert.Equal(12, result.CapturedCount);
-        Assert.Equal(12, result.Discs.Count);
-
-        HashSet<string> capturedSets = result.Discs
-            .Select(d => d.SetAndSlot!.Value.PlainText)
-            .ToHashSet(StringComparer.Ordinal);
-        for (int i = 1; i <= 12; i++)
-        {
-            Assert.Contains($"TestSet_D{i} [1]", capturedSets);
-        }
-
+        Assert.Equal(10, result.CapturedCount);
+        Assert.Equal(10, result.Discs.Count);
+        Assert.NotEmpty(adapter.ScrollNotchesHistory);
+        Assert.All(adapter.ScrollNotchesHistory, notches => Assert.True(notches < 0));
+        Assert.DoesNotContain(clickedAfterFirstScroll, pt => pt.Y < 300);
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 
@@ -637,6 +644,8 @@ public sealed class AutoScanCoordinatorTests
 
         public List<string> SavedFailedReasons { get; } = [];
 
+        public List<int> ScrollNotchesHistory { get; } = [];
+
         public int BringToFrontCalls { get; private set; }
 
         public Action<GridPoint>? OnBeforeClick { get; set; }
@@ -659,6 +668,7 @@ public sealed class AutoScanCoordinatorTests
 
         public void ScrollVertical(GridPoint point, int notches)
         {
+            ScrollNotchesHistory.Add(notches);
             if (notches < 0 && _scrollIndex + 1 < _rowsPerScroll.Count)
             {
                 _scrollIndex++;
