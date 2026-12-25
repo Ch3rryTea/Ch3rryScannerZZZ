@@ -151,4 +151,145 @@ public sealed class TesseractDiscOcrTests
         char digit = ocr.ReadWrappedSlotDigit(img, 0, img.Height);
         Assert.Equal('4', digit);
     }
+
+    [Fact]
+    public void CatalogWide_AllSetNamesAndSlots_MatchExactWrappedAndNoisyInputs()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        Assert.NotEmpty(catalog.DiscSets);
+
+        foreach (NormalizedCandidate<DiscSetAndSlot> candidate in catalog.DiscSets)
+        {
+            string exact = candidate.Item.PlainText;
+            FuzzyMatchResult<DiscSetAndSlot> exactMatch = FuzzyMatcher.FindClosestMatch(exact, catalog.DiscSets);
+            Assert.True(exactMatch.Found);
+            Assert.Equal(0, exactMatch.Distance);
+            Assert.Equal(candidate.Item.Key, exactMatch.Match!.Value.Key);
+            Assert.Equal(candidate.Item.Slot, exactMatch.Match.Value.Slot);
+
+            // Simulate wrapped line where [slot] is concatenated without whitespace.
+            string wrapped = exact.Replace(" [", "[", StringComparison.Ordinal);
+            FuzzyMatchResult<DiscSetAndSlot> wrappedMatch = FuzzyMatcher.FindClosestMatch(wrapped, catalog.DiscSets);
+            Assert.True(wrappedMatch.Found);
+            Assert.Equal(0, wrappedMatch.Distance);
+            Assert.Equal(candidate.Item.Key, wrappedMatch.Match!.Value.Key);
+            Assert.Equal(candidate.Item.Slot, wrappedMatch.Match.Value.Slot);
+
+            // Simulate 1-character OCR substitution in the set name.
+            char replacement = exact[0] == 'Q' ? 'X' : 'Q';
+            string noisy = $"{replacement}{exact[1..]}";
+            FuzzyMatchResult<DiscSetAndSlot> noisyMatch = FuzzyMatcher.FindClosestMatch(noisy, catalog.DiscSets);
+            Assert.True(noisyMatch.Found);
+            Assert.True(noisyMatch.Distance < 3, $"Set '{exact}' failed noisy match '{noisy}' (distance {noisyMatch.Distance}).");
+            Assert.Equal(candidate.Item.Key, noisyMatch.Match!.Value.Key);
+            Assert.Equal(candidate.Item.Slot, noisyMatch.Match.Value.Slot);
+        }
+
+        string[] garbageSets = ["NotARealDiscSet [5]", "XYZ12345 [1]", "RandomGarbage [3]"];
+        foreach (string garbage in garbageSets)
+        {
+            FuzzyMatchResult<DiscSetAndSlot> match = FuzzyMatcher.FindClosestMatch(garbage, catalog.DiscSets);
+            Assert.True(match.Distance >= 3, $"Garbage set '{garbage}' unexpectedly matched '{match.MatchedText}' with distance {match.Distance}.");
+        }
+    }
+
+    [Fact]
+    public void CatalogWide_AllMainStatsAcrossAllSlots_AcceptedWithExactAndMinorNoiseWhileGarbageRejected()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        string[] garbageInputs = ["MainStat", "Sub-Stats", "SetEffect", "View", "XYZ123456", "ZZ", "...", string.Empty];
+
+        for (int slot = 1; slot <= 6; slot++)
+        {
+            Assert.True(catalog.MainStatsBySlot.TryGetValue(slot, out IReadOnlyList<NormalizedCandidate<DiscMainStat>>? candidates));
+            Assert.NotNull(candidates);
+            Assert.NotEmpty(candidates);
+
+            foreach (NormalizedCandidate<DiscMainStat> candidate in candidates)
+            {
+                string exact = candidate.Item.PlainText;
+                FuzzyMatchResult<DiscMainStat> exactMatch = FuzzyMatcher.FindClosestMatch(exact, candidates);
+                Assert.True(
+                    TesseractDiscOcr.IsAcceptableMainStatMatch(exactMatch, exact),
+                    $"Slot {slot} exact main stat '{exact}' was rejected.");
+                Assert.Equal(candidate.Item.Key, exactMatch.Match!.Value.Key);
+
+                string noisy = IntroduceSingleCharNoise(exact);
+                FuzzyMatchResult<DiscMainStat> noisyMatch = FuzzyMatcher.FindClosestMatch(noisy, candidates);
+                Assert.True(
+                    TesseractDiscOcr.IsAcceptableMainStatMatch(noisyMatch, noisy),
+                    $"Slot {slot} noisy main stat '{noisy}' (from '{exact}') was rejected (dist={noisyMatch.Distance}).");
+                Assert.Equal(candidate.Item.Key, noisyMatch.Match!.Value.Key);
+            }
+
+            foreach (string garbage in garbageInputs)
+            {
+                FuzzyMatchResult<DiscMainStat> match = FuzzyMatcher.FindClosestMatch(garbage, candidates);
+                Assert.False(
+                    TesseractDiscOcr.IsAcceptableMainStatMatch(match, garbage),
+                    $"Slot {slot} accepted garbage '{garbage}' as '{match.MatchedText}' (dist={match.Distance}).");
+            }
+        }
+
+        // Explicitly verify Slot 5 in-game "PEN Ratio" display string (exact + OCR noise).
+        IReadOnlyList<NormalizedCandidate<DiscMainStat>> slot5Candidates = catalog.MainStatsBySlot[5];
+        foreach (string penSample in new[] { "PENRatio", "PEN Ratio", "PENRat1o", "P3NRat1o" })
+        {
+            FuzzyMatchResult<DiscMainStat> penMatch = FuzzyMatcher.FindClosestMatch(penSample, slot5Candidates);
+            Assert.True(
+                TesseractDiscOcr.IsAcceptableMainStatMatch(penMatch, penSample),
+                $"Slot 5 PEN Ratio sample '{penSample}' was rejected (dist={penMatch.Distance}).");
+            Assert.Equal("pen_", penMatch.Match!.Value.Key);
+        }
+    }
+
+    [Fact]
+    public void CatalogWide_AllSubstatsAndUpgradeCounts_MatchExactAndMinorNoiseWhileGarbageRejected()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        string[] garbageSubstats = ["NotAStat999%", "XYZ123456", "SetEffectView"];
+
+        foreach (DiscRarity rarity in Enum.GetValues<DiscRarity>())
+        {
+            Assert.True(catalog.SubstatsByRarity.TryGetValue(rarity, out IReadOnlyList<NormalizedCandidate<DiscSubStat>>? candidates));
+            Assert.NotNull(candidates);
+            Assert.NotEmpty(candidates);
+
+            foreach (NormalizedCandidate<DiscSubStat> candidate in candidates)
+            {
+                string exact = candidate.Item.PlainText;
+                FuzzyMatchResult<DiscSubStat> exactMatch = FuzzyMatcher.FindClosestMatch(exact, candidates);
+                Assert.True(exactMatch.Found);
+                Assert.Equal(0, exactMatch.Distance);
+                Assert.Equal(candidate.Item.Key, exactMatch.Match!.Value.Key);
+                Assert.Equal(candidate.Item.Upgrades, exactMatch.Match.Value.Upgrades);
+
+                if (exact.Length >= 8)
+                {
+                    string noisy = IntroduceSingleCharNoise(exact);
+                    FuzzyMatchResult<DiscSubStat> noisyMatch = FuzzyMatcher.FindClosestMatch(noisy, candidates);
+                    Assert.True(noisyMatch.Found);
+                    Assert.True(
+                        noisyMatch.Distance < 3,
+                        $"Tier {rarity} noisy substat '{noisy}' (from '{exact}') exceeded distance threshold ({noisyMatch.Distance}).");
+                    Assert.Equal(candidate.Item.Key, noisyMatch.Match!.Value.Key);
+                    Assert.Equal(candidate.Item.Upgrades, noisyMatch.Match.Value.Upgrades);
+                }
+            }
+
+            foreach (string garbage in garbageSubstats)
+            {
+                FuzzyMatchResult<DiscSubStat> match = FuzzyMatcher.FindClosestMatch(garbage, candidates);
+                Assert.True(
+                    match.Distance >= 3,
+                    $"Tier {rarity} accepted garbage substat '{garbage}' as '{match.MatchedText}' (dist={match.Distance}).");
+            }
+        }
+    }
+
+    private static string IntroduceSingleCharNoise(string text)
+    {
+        char replacement = text[0] == 'Q' ? 'X' : 'Q';
+        return $"{replacement}{text[1..]}";
+    }
 }
