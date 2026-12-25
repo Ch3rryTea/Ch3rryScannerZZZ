@@ -1076,11 +1076,6 @@ public sealed class MainForm : Form
     private AppSettings ReadCurrentSettings()
     {
         return new AppSettings(
-            FilterMinLevel: 0,
-            FilterMaxLevel: 15,
-            FilterMinRarity: DiscRarity.B,
-            FilterMaxRarity: DiscRarity.S,
-            CaptureOnRead: true,
             SaveDebugImages: _saveDebugImagesCheck.Checked,
             ProcessHandleInteractions: _processHandleCheck.Checked,
             ClickSleepWaitMs: (int)_clickWaitInput.Value,

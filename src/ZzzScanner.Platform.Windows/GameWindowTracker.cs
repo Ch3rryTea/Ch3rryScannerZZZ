@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Principal;
 
@@ -21,6 +22,8 @@ public sealed class GameWindowTracker
         return principal.IsInRole(WindowsBuiltInRole.Administrator);
     }
 
+    public bool IsGameWindowValid() => _gameHandle != IntPtr.Zero && NativeMethods.IsWindow(_gameHandle);
+
     public bool TryAttachGameProcess()
     {
         _gameHandle = IntPtr.Zero;
@@ -35,11 +38,22 @@ public sealed class GameWindowTracker
         {
             foreach (Process proc in processes)
             {
-                if (string.Equals(proc.MainWindowTitle, DefaultWindowTitle, StringComparison.Ordinal) &&
-                    proc.MainWindowHandle != IntPtr.Zero)
+                try
                 {
-                    _gameHandle = proc.MainWindowHandle;
-                    return true;
+                    if (string.Equals(proc.MainWindowTitle, DefaultWindowTitle, StringComparison.Ordinal) &&
+                        proc.MainWindowHandle != IntPtr.Zero)
+                    {
+                        _gameHandle = proc.MainWindowHandle;
+                        return true;
+                    }
+                }
+                catch (InvalidOperationException)
+                {
+                    // Process exited during enumeration.
+                }
+                catch (Win32Exception)
+                {
+                    // Access denied inspecting process window.
                 }
             }
         }
@@ -56,13 +70,17 @@ public sealed class GameWindowTracker
 
     public void BringGameToFront()
     {
-        if (!Enabled || _gameHandle == IntPtr.Zero)
+        if (!Enabled || !IsGameWindowValid())
         {
             return;
         }
 
+        if (NativeMethods.IsIconic(_gameHandle))
+        {
+            _ = NativeMethods.ShowWindow(_gameHandle, NativeMethods.SwRestore);
+        }
+
         _ = NativeMethods.SetForegroundWindow(_gameHandle);
-        _ = NativeMethods.ShowWindow(_gameHandle, NativeMethods.SwRestore);
         Thread.Sleep(100);
     }
 
@@ -78,7 +96,7 @@ public sealed class GameWindowTracker
 
     public bool? IsGameFocused()
     {
-        if (!Enabled || _gameHandle == IntPtr.Zero)
+        if (!Enabled || !IsGameWindowValid())
         {
             return null;
         }
@@ -90,7 +108,7 @@ public sealed class GameWindowTracker
     public bool TryGetGameBounds(out Rectangle bounds)
     {
         bounds = Rectangle.Empty;
-        if (!Enabled || _gameHandle == IntPtr.Zero)
+        if (!Enabled || !IsGameWindowValid())
         {
             return false;
         }

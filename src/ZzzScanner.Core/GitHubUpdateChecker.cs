@@ -64,6 +64,9 @@ public sealed record UpdateCheckResult(
 
 public sealed class GitHubUpdateChecker
 {
+    private const string TrustedReleaseHost = "github.com";
+    private const string TrustedReleasePathPrefix = "/Ch3rryTea/Ch3rryScannerZZZ/releases/";
+
     public static readonly Uri DefaultReleasesApiUri =
         new("https://api.github.com/repos/Ch3rryTea/Ch3rryScannerZZZ/releases");
 
@@ -80,6 +83,13 @@ public sealed class GitHubUpdateChecker
         ArgumentNullException.ThrowIfNull(httpClient);
         _httpClient = httpClient;
     }
+
+    public static bool IsTrustedReleasePageUri(Uri? uri) =>
+        uri is not null &&
+        uri.IsAbsoluteUri &&
+        string.Equals(uri.Scheme, Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) &&
+        string.Equals(uri.Host, TrustedReleaseHost, StringComparison.OrdinalIgnoreCase) &&
+        uri.AbsolutePath.StartsWith(TrustedReleasePathPrefix, StringComparison.OrdinalIgnoreCase);
 
     public async Task<UpdateCheckResult> CheckForUpdatesAsync(
         UpdateCheckOptions options,
@@ -201,7 +211,8 @@ public sealed class GitHubUpdateChecker
                 Uri releasePage = DefaultLatestReleasePageUri;
                 if (release.TryGetProperty("html_url", out JsonElement urlEl) &&
                     urlEl.ValueKind == JsonValueKind.String &&
-                    Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out Uri? parsedUri))
+                    Uri.TryCreate(urlEl.GetString(), UriKind.Absolute, out Uri? parsedUri) &&
+                    IsTrustedReleasePageUri(parsedUri))
                 {
                     releasePage = parsedUri;
                 }
@@ -248,7 +259,7 @@ public sealed class GitHubUpdateChecker
             string remoteDataVersion = parsedCatalog.DataVersion;
 
             if (string.IsNullOrWhiteSpace(remoteDataVersion) ||
-                string.Equals(remoteDataVersion, options.CurrentDataVersion, StringComparison.OrdinalIgnoreCase))
+                !VersionComparer.IsNewerVersion(remoteDataVersion, options.CurrentDataVersion))
             {
                 return null;
             }

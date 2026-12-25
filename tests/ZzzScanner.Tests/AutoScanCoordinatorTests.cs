@@ -18,8 +18,6 @@ public sealed class AutoScanCoordinatorTests
     [Fact]
     public async Task RunAsync_ScansGridScrollsDeduplicatesAndTrimsTrailingDuplicates()
     {
-        // 3 visible rows x 2 columns. Scroll shifts row 1..2 down once, then hits bottom.
-        // Final row has trailing duplicate hash ("D5", "D5") representing an empty slot.
         var adapter = new FakeAutoScanAdapter(
             rowsPerScroll:
             [
@@ -54,10 +52,11 @@ public sealed class AutoScanCoordinatorTests
         Assert.Equal(7, result.CapturedCount);
         Assert.Equal(7, result.Discs.Count);
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+        Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
     }
 
     [Fact]
-    public async Task RunAsync_PauseAndResume_CompletesCleanly()
+    public async Task RunAsync_PauseAndResume_CompletesCleanlyAndRefocusesOnWakeup()
     {
         var adapter = new FakeAutoScanAdapter(
             rowsPerScroll:
@@ -115,7 +114,7 @@ public sealed class AutoScanCoordinatorTests
         var coordinator = new AutoScanCoordinator(adapter, factory);
 
         int clicks = 0;
-        adapter.OnBeforeClick = _ =>
+        adapter.OnBeforeClick = point =>
         {
             clicks++;
             if (clicks == 2)
@@ -151,13 +150,171 @@ public sealed class AutoScanCoordinatorTests
         var factory = new FakeWorkerFactory(perFrameDelayMs: 50);
         var coordinator = new AutoScanCoordinator(adapter, factory);
 
-        adapter.OnBeforeClick = _ => coordinator.RequestHardStop();
+        adapter.OnBeforeClick = point => coordinator.RequestHardStop();
 
         AutoScanResult result = await coordinator.RunAsync(FastOptions);
 
         Assert.True(result.WasHardCancelled);
         Assert.Equal(AutoScanState.Cancelled, coordinator.State);
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+        Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_ProducerThrowsNonCancellationException_DisposesFramesAndWorkersAndRethrows()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ]);
+
+        int clicks = 0;
+        adapter.OnBeforeClick = point =>
+        {
+            clicks++;
+            if (clicks == 2)
+            {
+                throw new InvalidOperationException("Capture failed mid-scan.");
+            }
+        };
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => coordinator.RunAsync(FastOptions));
+
+        Assert.Contains("Capture failed", ex.Message, StringComparison.Ordinal);
+        Assert.Equal(AutoScanState.Cancelled, coordinator.State);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+        Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_WorkerFaults_DoesNotDeadlockDisposesResourcesAndRethrowsWorkerException()
+    {
+        var grid = new Dictionary<GridPoint, string>();
+        for (int i = 0; i < 80; i++)
+        {
+            grid[new GridPoint(100 + (i * 10), 100)] = $"D{i}";
+        }
+
+        var adapter = new FakeAutoScanAdapter(rowsPerScroll: [grid]);
+        var factory = new FakeWorkerFactory(throwOnProcess: () => new InvalidOperationException("Tesseract crashed."));
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        Task<AutoScanResult> runTask = coordinator.RunAsync(FastOptions with { WorkerCount = 1 });
+        Task completed = await Task.WhenAny(runTask, Task.Delay(TimeSpan.FromSeconds(5)));
+
+        Assert.Same(runTask, completed);
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => runTask);
+        Assert.Contains("Tesseract crashed", ex.Message, StringComparison.Ordinal);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+        Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_OcrFailure_CallsSaveFailedFrameAndTracksFailedCount()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory(failHash: "D2");
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.Equal(2, result.CapturedCount);
+        Assert.Single(result.Discs);
+        Assert.Equal(1, result.FailedCount);
+        Assert.Single(adapter.SavedFailedReasons);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_FadeRetryExhausted_SkipsNullFrameAndContinues()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ])
+        {
+            ReturnNullForPoint = new GridPoint(100, 100),
+        };
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.Equal(1, result.CapturedCount);
+        Assert.Single(result.Discs);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_EmptyRecheckGridDuringScroll_ExitsCleanlyAfterMaxScrollNotches()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(100, 200)] = "D2",
+                    [new GridPoint(100, 300)] = "D3",
+                },
+            ])
+        {
+            ReturnEmptyGridAfterFirstCall = true,
+        };
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.Equal(3, result.Discs.Count);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RequestHardStop_CalledAfterCompletion_DoesNotThrow()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        _ = await coordinator.RunAsync(FastOptions);
+
+        Exception? ex = Record.Exception(() => coordinator.RequestHardStop());
+        Assert.Null(ex);
     }
 
     private sealed class FakeCapturedFrame : ICapturedFrame
@@ -175,6 +332,7 @@ public sealed class AutoScanCoordinatorTests
     {
         private readonly IReadOnlyList<Dictionary<GridPoint, string>> _rowsPerScroll;
         private int _scrollIndex;
+        private int _gridCallCount;
         private GridPoint _lastClicked;
 
         public FakeAutoScanAdapter(IReadOnlyList<Dictionary<GridPoint, string>> rowsPerScroll)
@@ -184,9 +342,15 @@ public sealed class AutoScanCoordinatorTests
 
         public List<FakeCapturedFrame> CreatedFrames { get; } = [];
 
+        public List<string> SavedFailedReasons { get; } = [];
+
         public int BringToFrontCalls { get; private set; }
 
         public Action<GridPoint>? OnBeforeClick { get; set; }
+
+        public GridPoint? ReturnNullForPoint { get; set; }
+
+        public bool ReturnEmptyGridAfterFirstCall { get; set; }
 
         public void BringGameToFront() => BringToFrontCalls++;
 
@@ -210,6 +374,12 @@ public sealed class AutoScanCoordinatorTests
 
         public IReadOnlyList<IReadOnlyList<GridPoint>> CaptureAndDetectGrid(GridRect gridArea)
         {
+            _gridCallCount++;
+            if (ReturnEmptyGridAfterFirstCall && _gridCallCount > 1)
+            {
+                return [];
+            }
+
             Dictionary<GridPoint, string> current = _rowsPerScroll[_scrollIndex];
             return current.Keys
                 .GroupBy(p => p.Y)
@@ -220,6 +390,11 @@ public sealed class AutoScanCoordinatorTests
 
         public ICapturedFrame? TryCaptureDiscCard(GridRect discArea, bool saveDebugImage)
         {
+            if (ReturnNullForPoint.HasValue && _lastClicked == ReturnNullForPoint.Value)
+            {
+                return null;
+            }
+
             Dictionary<GridPoint, string> current = _rowsPerScroll[_scrollIndex];
             string hash = current.TryGetValue(_lastClicked, out string? h) ? h : "UNKNOWN";
             var frame = new FakeCapturedFrame(hash);
@@ -229,22 +404,56 @@ public sealed class AutoScanCoordinatorTests
 
         public void SaveFailedFrame(ICapturedFrame frame, string reason)
         {
+            lock (SavedFailedReasons)
+            {
+                SavedFailedReasons.Add(reason);
+            }
         }
     }
 
     private sealed class FakeWorkerFactory : IDiscOcrWorkerFactory
     {
         private readonly int _perFrameDelayMs;
+        private readonly Func<Exception>? _throwOnProcess;
+        private readonly string? _failHash;
 
-        public FakeWorkerFactory(int perFrameDelayMs = 0) => _perFrameDelayMs = perFrameDelayMs;
+        public FakeWorkerFactory(
+            int perFrameDelayMs = 0,
+            Func<Exception>? throwOnProcess = null,
+            string? failHash = null)
+        {
+            _perFrameDelayMs = perFrameDelayMs;
+            _throwOnProcess = throwOnProcess;
+            _failHash = failHash;
+        }
 
-        public IDiscOcrWorker CreateWorker() => new FakeWorker(_perFrameDelayMs);
+        public List<FakeWorker> CreatedWorkers { get; } = [];
 
-        private sealed class FakeWorker : IDiscOcrWorker
+        public IDiscOcrWorker CreateWorker()
+        {
+            var worker = new FakeWorker(_perFrameDelayMs, _throwOnProcess, _failHash);
+            lock (CreatedWorkers)
+            {
+                CreatedWorkers.Add(worker);
+            }
+
+            return worker;
+        }
+
+        public sealed class FakeWorker : IDiscOcrWorker
         {
             private readonly int _delayMs;
+            private readonly Func<Exception>? _throwOnProcess;
+            private readonly string? _failHash;
 
-            public FakeWorker(int delayMs) => _delayMs = delayMs;
+            public FakeWorker(int delayMs, Func<Exception>? throwOnProcess, string? failHash)
+            {
+                _delayMs = delayMs;
+                _throwOnProcess = throwOnProcess;
+                _failHash = failHash;
+            }
+
+            public bool IsDisposed { get; private set; }
 
             public DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame)
             {
@@ -253,17 +462,25 @@ public sealed class AutoScanCoordinatorTests
                     Thread.Sleep(_delayMs);
                 }
 
+                if (_throwOnProcess is not null)
+                {
+                    throw _throwOnProcess();
+                }
+
+                if (_failHash is not null && string.Equals(frame.Hash, _failHash, StringComparison.Ordinal))
+                {
+                    return new DiscOcrWorkerResult(false, null, "Simulated OCR failure.");
+                }
+
                 var disc = new Disc(
-                    new DiscSetAndSlot($"TestSet_{frame.Hash}", "TestSet", 1),
-                    new DiscLevelAndRarity("S Lv. 15/15", 15, DiscRarity.S),
-                    new DiscMainStat("HP 2200", "hp"),
-                    []);
+                    SetAndSlot: new DiscSetAndSlot($"TestSet_{frame.Hash} [1]", "TestSet", 1),
+                    LevelAndRarity: new DiscLevelAndRarity("Lv. 15/15", 15, DiscRarity.S),
+                    MainStat: new DiscMainStat("HP", "hp"),
+                    Substats: Array.Empty<DiscSubStat>());
                 return new DiscOcrWorkerResult(true, disc, null);
             }
 
-            public void Dispose()
-            {
-            }
+            public void Dispose() => IsDisposed = true;
         }
     }
 }
