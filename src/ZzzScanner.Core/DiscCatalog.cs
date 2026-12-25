@@ -242,6 +242,15 @@ public sealed class DiscCatalog
                         ?? throw new InvalidDataException($"MainStat '{displayName}' in slot {slotNum} has a null key.");
                     var item = new DiscMainStat(displayName, key);
                     list.Add(new NormalizedCandidate<DiscMainStat>(item, FuzzyMatcher.Normalize(displayName)));
+
+                    // In-game Slot 5 displays "PEN Ratio" while ArtifactInfo.json stores the short label "PEN" for key "pen_".
+                    if (string.Equals(key, "pen_", StringComparison.OrdinalIgnoreCase) &&
+                        !displayName.Contains("Ratio", StringComparison.OrdinalIgnoreCase))
+                    {
+                        const string fullPenRatioLabel = "PEN Ratio";
+                        var penRatioItem = new DiscMainStat(fullPenRatioLabel, key);
+                        list.Add(new NormalizedCandidate<DiscMainStat>(penRatioItem, FuzzyMatcher.Normalize(fullPenRatioLabel)));
+                    }
                 }
             }
 

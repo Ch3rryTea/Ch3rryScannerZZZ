@@ -112,4 +112,48 @@ public sealed class DiscOcrParityTests
         Assert.Null(result.Disc);
         Assert.NotEmpty(result.Diagnostics);
     }
+
+    [Fact]
+    public void ScanDiscCard_KingOfTheSummitSlot5PenRatio_MatchesExpectedStats()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+
+        using var bitmap = new Bitmap(ScreenshotPath("king_of_the_summit_s15_slot5_pen_ratio.png"));
+        DiscScanResult result = pipeline.ScanDiscCard(bitmap);
+
+        Assert.True(result.IsSuccess, string.Join(" | ", result.Diagnostics));
+        Assert.NotNull(result.Disc);
+        Assert.Equal("KingOfTheSummit", result.Disc.SetAndSlot!.Value.Key);
+        Assert.Equal(5, result.Disc.SetAndSlot.Value.Slot);
+        Assert.Equal(15, result.Disc.LevelAndRarity!.Value.Level);
+        Assert.Equal(DiscRarity.S, result.Disc.LevelAndRarity.Value.Tier);
+        Assert.Equal("pen_", result.Disc.MainStat!.Value.Key);
+        Assert.Equal(
+            [("atk_", 1), ("crit_dmg_", 3), ("crit_", 3), ("anomProf", 2)],
+            result.Disc.Substats.Select(s => (s.Key, s.Upgrades)).ToArray());
+    }
+
+    [Fact]
+    public void ScanDiscCard_ChaoticMetalSlot5WrappedPenRatio_MatchesExpectedStats()
+    {
+        DiscCatalog catalog = DiscCatalog.LoadFromFile(GoldenPath("ArtifactInfo.json"));
+        using var ocr = new TesseractDiscOcr(TessdataPath, catalog);
+        var pipeline = new DiscOcrPipeline(ocr);
+
+        using var bitmap = new Bitmap(ScreenshotPath("chaotic_metal_s15_slot5_pen_ratio.png"));
+        DiscScanResult result = pipeline.ScanDiscCard(bitmap);
+
+        Assert.True(result.IsSuccess, string.Join(" | ", result.Diagnostics));
+        Assert.NotNull(result.Disc);
+        Assert.Equal("ChaoticMetal", result.Disc.SetAndSlot!.Value.Key);
+        Assert.Equal(5, result.Disc.SetAndSlot.Value.Slot);
+        Assert.Equal(15, result.Disc.LevelAndRarity!.Value.Level);
+        Assert.Equal(DiscRarity.S, result.Disc.LevelAndRarity.Value.Tier);
+        Assert.Equal("pen_", result.Disc.MainStat!.Value.Key);
+        Assert.Equal(
+            [("crit_dmg_", 1), ("atk_", 1), ("crit_", 5), ("anomProf", 1)],
+            result.Disc.Substats.Select(s => (s.Key, s.Upgrades)).ToArray());
+    }
 }

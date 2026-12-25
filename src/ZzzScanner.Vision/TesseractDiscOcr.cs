@@ -75,8 +75,8 @@ public sealed class TesseractDiscOcr : IDisposable
 
             bool hasBracket = rawText.Contains('[') || rawText.Contains(']');
 
-            int rowHeight = bottom - top;
-            if (!hasBracket && rowHeight > avgHeight * 1.1)
+            int originalRowHeight = textRows[rowIndex].Bottom - textRows[rowIndex].Top;
+            if (!hasBracket && originalRowHeight > avgHeight * 1.4)
             {
                 char slotDigit = ReadWrappedSlotDigit(img, top, bottom);
                 if (slotDigit != '\0')
@@ -212,7 +212,14 @@ public sealed class TesseractDiscOcr : IDisposable
             return false;
         }
 
-        int maxAllowedDistance = Math.Min(4, Math.Max(1, match.MatchedText.Length / 3));
+        string normalizedRaw = FuzzyMatcher.Normalize(rawText);
+        if (normalizedRaw.Length == 0)
+        {
+            return false;
+        }
+
+        string normalizedMatched = FuzzyMatcher.Normalize(match.MatchedText);
+        int maxAllowedDistance = Math.Min(4, Math.Max(1, normalizedMatched.Length / 3));
         return match.Distance <= maxAllowedDistance;
     }
 
