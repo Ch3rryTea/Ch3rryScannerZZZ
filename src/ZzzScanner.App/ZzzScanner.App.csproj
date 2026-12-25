@@ -6,6 +6,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <RootNamespace>ZzzScanner.App</RootNamespace>
     <AssemblyName>Ch3rryScanner</AssemblyName>
+    <ApplicationIcon>..\..\assets\Ch3rryScanner.ico</ApplicationIcon>
   </PropertyGroup>
 
   <ItemGroup>
@@ -17,5 +18,9 @@
   <ItemGroup>
     <Content Include="..\..\assets\ArtifactInfo.json" CopyToOutputDirectory="PreserveNewest" LinkBase="assets" />
     <Content Include="..\..\assets\tessdata\*.traineddata" CopyToOutputDirectory="PreserveNewest" LinkBase="assets\tessdata" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="..\..\assets\Ch3rryScanner.ico" LogicalName="ZzzScanner.App.Ch3rryScanner.ico" />
   </ItemGroup>
 </Project>

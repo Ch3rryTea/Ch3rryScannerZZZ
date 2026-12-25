@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Media;
+using System.Reflection;
 using ZzzScanner.Core;
 using ZzzScanner.Platform.Windows;
 using ZzzScanner.Vision;
@@ -25,6 +26,7 @@ public sealed class MainForm : Form
     private readonly string _debugImagesDirectory;
     private readonly List<Disc> _scannedDiscs = [];
     private readonly ToolTip _toolTip = new();
+    private readonly Icon? _appIcon;
 
     private readonly Button _prepareAutoButton;
     private readonly Button _startAutoButton;
@@ -99,6 +101,12 @@ public sealed class MainForm : Form
         _debugImagesDirectory = debugImagesDirectory;
 
         Text = $"Ch3rryScanner V{_appVersion} — Data V{_catalog.DataVersion}";
+        _appIcon = LoadAppIcon();
+        if (_appIcon is not null)
+        {
+            Icon = _appIcon;
+        }
+
         Size = new Size(920, 630);
         MinimumSize = new Size(840, 600);
         StartPosition = FormStartPosition.CenterScreen;
@@ -300,10 +308,19 @@ public sealed class MainForm : Form
             _activeCoordinator?.RequestHardStop();
             _pauseAutoHotkey?.Dispose();
             _toolTip.Dispose();
+            _appIcon?.Dispose();
             _previewBox.Image?.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private static Icon? LoadAppIcon()
+    {
+        using Stream? stream = Assembly
+            .GetExecutingAssembly()
+            .GetManifestResourceStream("ZzzScanner.App.Ch3rryScanner.ico");
+        return stream is not null ? new Icon(stream) : null;
     }
 
     private static Button CreateActionButton(string text, EventHandler onClick)
