@@ -1,0 +1,67 @@
+using System.Drawing;
+using System.Drawing.Imaging;
+using Xunit;
+using ZzzScanner.Platform.Windows;
+using ZzzScanner.Vision;
+
+namespace ZzzScanner.Tests;
+
+public sealed class DiscGridDetectorTests
+{
+    [Fact]
+    public void DetectGridPoints_FindsBASRarityLabelsAndAppliesOffset()
+    {
+        using var bmp = new Bitmap(300, 200, PixelFormat.Format32bppArgb);
+        using (var g = Graphics.FromImage(bmp))
+        {
+            g.Clear(Color.Black);
+            // S rarity: R=255, G=181, B=0
+            using var brushS = new SolidBrush(Color.FromArgb(255, 255, 181, 0));
+            // A rarity: R=233, G=0, B=255
+            using var brushA = new SolidBrush(Color.FromArgb(255, 233, 0, 255));
+            // B rarity: R=0, G=169, B=255
+            using var brushB = new SolidBrush(Color.FromArgb(255, 0, 169, 255));
+
+            g.FillRectangle(brushS, 20, 30, 40, 20);
+            g.FillRectangle(brushA, 120, 30, 40, 20);
+            g.FillRectangle(brushB, 20, 110, 40, 20);
+        }
+
+        List<Point> points = DiscGridDetector.DetectGridPoints(bmp, new Point(100, 50));
+
+        Assert.Equal(3, points.Count);
+        Assert.Contains(points, p => Math.Abs(p.X - 140) <= 2 && Math.Abs(p.Y - 80) <= 2);
+        Assert.Contains(points, p => Math.Abs(p.X - 240) <= 2 && Math.Abs(p.Y - 80) <= 2);
+        Assert.Contains(points, p => Math.Abs(p.X - 140) <= 2 && Math.Abs(p.Y - 160) <= 2);
+    }
+
+    [Fact]
+    public void EqualizeGrid_ClustersAndSortsIntoCartesianRowsAndColumns()
+    {
+        var raw = new List<Point>
+        {
+            new(202, 152),
+            new(98, 50),
+            new(200, 48),
+            new(102, 148),
+        };
+
+        List<List<Point>> grid = DiscGridDetector.EqualizeGrid(raw, rowTolerance: 10, colTolerance: 10);
+
+        Assert.Equal(2, grid.Count);
+        Assert.Equal(2, grid[0].Count);
+        Assert.Equal(2, grid[1].Count);
+
+        Assert.Equal(new Point(100, 49), grid[0][0]);
+        Assert.Equal(new Point(201, 49), grid[0][1]);
+        Assert.Equal(new Point(100, 150), grid[1][0]);
+        Assert.Equal(new Point(201, 150), grid[1][1]);
+    }
+
+    [Fact]
+    public void Win32NativeInputStructSize_MatchesArchitecture()
+    {
+        int expected = IntPtr.Size == 8 ? 40 : 28;
+        Assert.Equal(expected, Win32InputController.GetNativeInputStructSize());
+    }
+}

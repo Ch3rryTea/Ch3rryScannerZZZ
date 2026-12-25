@@ -1,0 +1,654 @@
+using System.Collections.Concurrent;
+using System.Threading.Channels;
+
+namespace ZzzScanner.Core;
+
+public sealed class AutoScanCoordinator
+{
+    private const int MaxFadeRetries = 10;
+    private const int MaxScrollNotches = 2;
+    private const int ChannelCapacity = 64;
+
+    private readonly IAutoScanCaptureAdapter _captureAdapter;
+    private readonly IDiscOcrWorkerFactory _workerFactory;
+    private readonly object _stateLock = new();
+
+    private Action? _cancelHardAction;
+    private TaskCompletionSource<bool>? _pauseGate;
+    private volatile bool _isPaused;
+    private volatile bool _softStopRequested;
+    private volatile bool _hardStopRequested;
+    private AutoScanState _state = AutoScanState.Idle;
+
+    public AutoScanCoordinator(
+        IAutoScanCaptureAdapter captureAdapter,
+        IDiscOcrWorkerFactory workerFactory)
+    {
+        ArgumentNullException.ThrowIfNull(captureAdapter);
+        ArgumentNullException.ThrowIfNull(workerFactory);
+
+        _captureAdapter = captureAdapter;
+        _workerFactory = workerFactory;
+    }
+
+    public AutoScanState State
+    {
+        get
+        {
+            lock (_stateLock)
+            {
+                return _state;
+            }
+        }
+    }
+
+    public void Pause()
+    {
+        lock (_stateLock)
+        {
+            if (_state != AutoScanState.Running || _isPaused)
+            {
+                return;
+            }
+
+            _isPaused = true;
+            _state = AutoScanState.Paused;
+            _pauseGate = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        }
+    }
+
+    public void Resume()
+    {
+        TaskCompletionSource<bool>? gateToRelease = null;
+        bool shouldRefocus = false;
+
+        lock (_stateLock)
+        {
+            if (!_isPaused)
+            {
+                return;
+            }
+
+            _isPaused = false;
+            _state = AutoScanState.Running;
+            gateToRelease = _pauseGate;
+            _pauseGate = null;
+            shouldRefocus = true;
+        }
+
+        if (shouldRefocus)
+        {
+            _captureAdapter.BringGameToFront();
+        }
+
+        gateToRelease?.TrySetResult(true);
+    }
+
+    public void RequestSoftStop()
+    {
+        TaskCompletionSource<bool>? gateToRelease;
+        lock (_stateLock)
+        {
+            _softStopRequested = true;
+            _isPaused = false;
+            if (_state is AutoScanState.Running or AutoScanState.Paused)
+            {
+                _state = AutoScanState.Draining;
+            }
+
+            gateToRelease = _pauseGate;
+            _pauseGate = null;
+        }
+
+        gateToRelease?.TrySetResult(true);
+    }
+
+    public void RequestHardStop()
+    {
+        TaskCompletionSource<bool>? gateToRelease;
+        Action? cancelAction;
+        lock (_stateLock)
+        {
+            _hardStopRequested = true;
+            _softStopRequested = true;
+            _isPaused = false;
+            _state = AutoScanState.Cancelled;
+            gateToRelease = _pauseGate;
+            _pauseGate = null;
+            cancelAction = _cancelHardAction;
+        }
+
+        gateToRelease?.TrySetResult(false);
+        cancelAction?.Invoke();
+    }
+
+    public async Task<AutoScanResult> RunAsync(
+        AutoScanOptions options,
+        IProgress<AutoScanProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+
+        ValidateAreas(options.GameArea, options.DiscArea);
+
+        var gridArea = new GridRect(
+            options.GameArea.X,
+            options.GameArea.Y,
+            options.DiscArea.X - options.GameArea.X,
+            options.GameArea.Height);
+
+        if (gridArea.Width <= 0 || gridArea.Height <= 0)
+        {
+            throw new InvalidOperationException("Detected disc card area leaves no valid grid area to the left.");
+        }
+
+        int workerCount = Math.Clamp(options.WorkerCount, 1, 8);
+        var discoveredDiscs = new ConcurrentQueue<Disc>();
+        int capturedCount = 0;
+        int processedCount = 0;
+        int succeededCount = 0;
+        int failedCount = 0;
+
+        using var linkedCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        lock (_stateLock)
+        {
+            _cancelHardAction = linkedCts.Cancel;
+            _softStopRequested = false;
+            _hardStopRequested = false;
+            _isPaused = false;
+            _pauseGate = null;
+            _state = AutoScanState.Running;
+        }
+
+        CancellationToken hardCt = linkedCts.Token;
+        var channel = Channel.CreateBounded<ICapturedFrame>(new BoundedChannelOptions(ChannelCapacity)
+        {
+            SingleWriter = true,
+            SingleReader = false,
+            FullMode = BoundedChannelFullMode.Wait,
+        });
+
+        void Report(string statusMessage)
+        {
+            progress?.Report(new AutoScanProgress(
+                State,
+                Volatile.Read(ref capturedCount),
+                Volatile.Read(ref processedCount),
+                Volatile.Read(ref succeededCount),
+                Volatile.Read(ref failedCount),
+                statusMessage));
+        }
+
+        Task[] workers = Enumerable.Range(0, workerCount)
+            .Select(_ => Task.Run(
+                async () =>
+                {
+                    using IDiscOcrWorker worker = _workerFactory.CreateWorker();
+                    await foreach (ICapturedFrame frame in channel.Reader.ReadAllAsync(hardCt).ConfigureAwait(false))
+                    {
+                        using (frame)
+                        {
+                            DiscOcrWorkerResult result = worker.ProcessFrame(frame);
+                            Interlocked.Increment(ref processedCount);
+                            if (result.IsSuccess && result.Disc is not null)
+                            {
+                                discoveredDiscs.Enqueue(result.Disc);
+                                Interlocked.Increment(ref succeededCount);
+                            }
+                            else
+                            {
+                                Interlocked.Increment(ref failedCount);
+                                _captureAdapter.SaveFailedFrame(
+                                    frame,
+                                    result.ErrorMessage ?? "OCR failed.");
+                            }
+
+                            Report("Processing captured discs...");
+                        }
+                    }
+                },
+                hardCt))
+            .ToArray();
+
+        try
+        {
+            Report("Starting auto-scan...");
+            await RunProducerAsync(
+                options,
+                gridArea,
+                channel.Writer,
+                () => Interlocked.Increment(ref capturedCount),
+                Report,
+                hardCt).ConfigureAwait(false);
+
+            channel.Writer.TryComplete();
+
+            if (!_hardStopRequested)
+            {
+                SetState(AutoScanState.Draining);
+                Report("Finishing OCR on queued discs...");
+            }
+
+            await Task.WhenAll(workers).ConfigureAwait(false);
+
+            SetState(_hardStopRequested ? AutoScanState.Cancelled : AutoScanState.Completed);
+            Report(_softStopRequested ? "Auto-scan stopped after processing." : "Auto-scan complete.");
+        }
+        catch (OperationCanceledException)
+        {
+            channel.Writer.TryComplete();
+            DrainAndDisposeRemaining(channel.Reader);
+
+            try
+            {
+                await Task.WhenAll(workers).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                // Expected during hard-cancel teardown.
+            }
+
+            SetState(AutoScanState.Cancelled);
+            Report("Auto-scan stopped immediately.");
+        }
+        finally
+        {
+            lock (_stateLock)
+            {
+                _cancelHardAction = null;
+                _pauseGate = null;
+                _isPaused = false;
+            }
+        }
+
+        return new AutoScanResult(
+            Discs: discoveredDiscs.ToList(),
+            CapturedCount: Volatile.Read(ref capturedCount),
+            FailedCount: Volatile.Read(ref failedCount),
+            WasHardCancelled: _hardStopRequested || cancellationToken.IsCancellationRequested,
+            WasSoftCancelled: _softStopRequested && !_hardStopRequested && !cancellationToken.IsCancellationRequested);
+    }
+
+    private static void ValidateAreas(GridRect gameArea, GridRect discArea)
+    {
+        if (gameArea.Width <= 0 || gameArea.Height <= 0)
+        {
+            throw new InvalidOperationException("Game window area must have positive dimensions.");
+        }
+
+        if (discArea.Width <= 0 || discArea.Height <= 0 || discArea.Height < discArea.Width * 0.8)
+        {
+            throw new InvalidOperationException("Disc card area has invalid dimensions.");
+        }
+    }
+
+    private static void DrainAndDisposeRemaining(ChannelReader<ICapturedFrame> reader)
+    {
+        while (reader.TryRead(out ICapturedFrame? leftover))
+        {
+            leftover.Dispose();
+        }
+    }
+
+    private static int FindClosestRowIndex(IReadOnlyList<IReadOnlyList<GridPoint>> grid, int targetY)
+    {
+        int bestIndex = 0;
+        int bestDistance = int.MaxValue;
+
+        for (int i = 0; i < grid.Count; i++)
+        {
+            if (grid[i].Count == 0)
+            {
+                continue;
+            }
+
+            int distance = Math.Abs(grid[i][0].Y - targetY);
+            if (distance < bestDistance)
+            {
+                bestDistance = distance;
+                bestIndex = i;
+            }
+        }
+
+        return bestIndex;
+    }
+
+    private static void TrimTrailingDuplicateFrames(List<ICapturedFrame> rowFrames)
+    {
+        if (rowFrames.Count <= 1)
+        {
+            return;
+        }
+
+        string trailingHash = rowFrames[^1].Hash;
+        int removeFrom = rowFrames.Count;
+        for (int i = rowFrames.Count - 2; i >= 0; i--)
+        {
+            if (string.Equals(rowFrames[i].Hash, trailingHash, StringComparison.Ordinal))
+            {
+                removeFrom = i + 1;
+            }
+            else
+            {
+                break;
+            }
+        }
+
+        for (int i = rowFrames.Count - 1; i >= removeFrom; i--)
+        {
+            rowFrames[i].Dispose();
+            rowFrames.RemoveAt(i);
+        }
+    }
+
+    private void SetState(AutoScanState newState)
+    {
+        lock (_stateLock)
+        {
+            _state = newState;
+        }
+    }
+
+    private async Task WaitWhilePausedAsync(Action<string> report, CancellationToken hardCt)
+    {
+        while (true)
+        {
+            Task? waitTask;
+            lock (_stateLock)
+            {
+                if (!_isPaused || _softStopRequested || _hardStopRequested)
+                {
+                    return;
+                }
+
+                waitTask = _pauseGate?.Task;
+            }
+
+            if (waitTask is null)
+            {
+                return;
+            }
+
+            report("Paused. Click Resume, Stop After Processing, or Stop Now.");
+            await waitTask.WaitAsync(hardCt).ConfigureAwait(false);
+        }
+    }
+
+    private async Task RunProducerAsync(
+        AutoScanOptions options,
+        GridRect gridArea,
+        ChannelWriter<ICapturedFrame> writer,
+        Action onCaptured,
+        Action<string> report,
+        CancellationToken hardCt)
+    {
+        _captureAdapter.BringGameToFront();
+        await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
+
+        var originPoint = new GridPoint(options.GameArea.X, options.GameArea.Y);
+        _captureAdapter.MoveCursor(originPoint);
+        await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
+        _captureAdapter.MoveCursor(originPoint);
+        await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
+
+        List<List<GridPoint>> equalizedGrid = _captureAdapter
+            .CaptureAndDetectGrid(gridArea)
+            .Select(row => row.ToList())
+            .ToList();
+
+        if (equalizedGrid.Count == 0)
+        {
+            report("No disc grid detected.");
+            return;
+        }
+
+        int rowCount = equalizedGrid.Count;
+        int baseScrollRowY = rowCount > 2 && equalizedGrid[rowCount - 2].Count > 0
+            ? equalizedGrid[rowCount - 2][0].Y
+            : 0;
+
+        var scrollPoint = new GridPoint(
+            gridArea.X + (gridArea.Width / 2),
+            gridArea.Y + (gridArea.Height / 2));
+
+        var enqueuedHashes = new HashSet<string>(StringComparer.Ordinal);
+        string? lastRowHash = null;
+        string? prevFirstHash = null;
+        string? prevSecondHash = null;
+
+        int currRowNum = 0;
+        while (currRowNum < rowCount && !_softStopRequested)
+        {
+            await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+            if (_softStopRequested)
+            {
+                break;
+            }
+
+            List<GridPoint> currentRow = equalizedGrid[currRowNum];
+            var rowFrames = new List<ICapturedFrame>(currentRow.Count);
+
+            try
+            {
+                foreach (GridPoint pt in currentRow)
+                {
+                    await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+                    if (_softStopRequested)
+                    {
+                        break;
+                    }
+
+                    ICapturedFrame? frame = await CapturePointAsync(pt, options, hardCt).ConfigureAwait(false);
+                    if (frame is not null)
+                    {
+                        rowFrames.Add(frame);
+                    }
+                }
+
+                if (rowFrames.Count == 0)
+                {
+                    currRowNum++;
+                    continue;
+                }
+
+                string thisRowHash = string.Join('|', rowFrames.Select(f => f.Hash));
+                string firstHash = rowFrames[0].Hash;
+                string? secondHash = rowFrames.Count > 1 ? rowFrames[1].Hash : null;
+
+                bool enqueue = true;
+                bool increment = true;
+                bool shouldScroll = false;
+
+                if (currRowNum == rowCount - 2 && rowCount > 2)
+                {
+                    if (string.Equals(thisRowHash, lastRowHash, StringComparison.Ordinal))
+                    {
+                        enqueue = false;
+                        increment = true;
+                    }
+                    else
+                    {
+                        enqueue = true;
+                        increment = false;
+                        shouldScroll = true;
+                    }
+                }
+                else if (currRowNum == rowCount - 1 && rowCount != 1)
+                {
+                    TrimTrailingDuplicateFrames(rowFrames);
+                }
+
+                if (enqueue)
+                {
+                    for (int i = 0; i < rowFrames.Count; i++)
+                    {
+                        ICapturedFrame frame = rowFrames[i];
+                        rowFrames[i] = null!;
+                        if (enqueuedHashes.Add(frame.Hash))
+                        {
+                            try
+                            {
+                                await writer.WriteAsync(frame, hardCt).ConfigureAwait(false);
+                                onCaptured();
+                                report($"Captured row {currRowNum + 1}/{rowCount}...");
+                            }
+                            catch
+                            {
+                                frame.Dispose();
+                                throw;
+                            }
+                        }
+                        else
+                        {
+                            frame.Dispose();
+                        }
+                    }
+                }
+
+                lastRowHash = thisRowHash;
+                prevFirstHash = firstHash;
+                prevSecondHash = secondHash;
+
+                if (shouldScroll && !_softStopRequested)
+                {
+                    bool scrolled = await TryScrollAndUpdateGridAsync(
+                        options,
+                        gridArea,
+                        scrollPoint,
+                        equalizedGrid,
+                        currRowNum,
+                        rowCount,
+                        baseScrollRowY,
+                        prevFirstHash,
+                        prevSecondHash,
+                        report,
+                        hardCt).ConfigureAwait(false);
+
+                    if (!scrolled)
+                    {
+                        increment = true;
+                    }
+                }
+
+                if (increment)
+                {
+                    currRowNum++;
+                }
+            }
+            finally
+            {
+                foreach (ICapturedFrame? frame in rowFrames)
+                {
+                    frame?.Dispose();
+                }
+            }
+        }
+    }
+
+    private async Task<ICapturedFrame?> CapturePointAsync(
+        GridPoint pt,
+        AutoScanOptions options,
+        CancellationToken hardCt)
+    {
+        _captureAdapter.LeftClick(pt);
+        await DelayIfPositiveAsync(options.ClickSleepWaitMs, hardCt).ConfigureAwait(false);
+
+        for (int attempt = 0; attempt <= MaxFadeRetries; attempt++)
+        {
+            hardCt.ThrowIfCancellationRequested();
+            ICapturedFrame? captured = _captureAdapter.TryCaptureDiscCard(options.DiscArea, options.SaveDebugImages);
+            if (captured is not null)
+            {
+                return captured;
+            }
+
+            if (attempt < MaxFadeRetries)
+            {
+                await DelayIfPositiveAsync(options.RecheckWaitMs, hardCt).ConfigureAwait(false);
+            }
+        }
+
+        return null;
+    }
+
+    private async Task<bool> TryScrollAndUpdateGridAsync(
+        AutoScanOptions options,
+        GridRect gridArea,
+        GridPoint scrollPoint,
+        List<List<GridPoint>> equalizedGrid,
+        int currRowNum,
+        int rowCount,
+        int baseScrollRowY,
+        string? prevFirstHash,
+        string? prevSecondHash,
+        Action<string> report,
+        CancellationToken hardCt)
+    {
+        IReadOnlyList<IReadOnlyList<GridPoint>>? lastRecheckGrid = null;
+
+        for (int notch = 0; notch < MaxScrollNotches; notch++)
+        {
+            await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+            if (_softStopRequested)
+            {
+                return false;
+            }
+
+            _captureAdapter.ScrollVertical(scrollPoint, -1);
+            await DelayIfPositiveAsync(options.ScrollSleepWaitMs, hardCt).ConfigureAwait(false);
+
+            IReadOnlyList<IReadOnlyList<GridPoint>> recheckGrid = _captureAdapter.CaptureAndDetectGrid(gridArea);
+            if (recheckGrid.Count == 0)
+            {
+                continue;
+            }
+
+            lastRecheckGrid = recheckGrid;
+            int bestRowIdx = FindClosestRowIndex(recheckGrid, baseScrollRowY);
+            IReadOnlyList<GridPoint> candidateRow = recheckGrid[bestRowIdx];
+            if (candidateRow.Count == 0)
+            {
+                continue;
+            }
+
+            bool rowChanged = false;
+            using (ICapturedFrame? firstProbe = await CapturePointAsync(candidateRow[0], options, hardCt).ConfigureAwait(false))
+            {
+                if (firstProbe is not null && !string.Equals(firstProbe.Hash, prevFirstHash, StringComparison.Ordinal))
+                {
+                    rowChanged = true;
+                }
+            }
+
+            if (!rowChanged && candidateRow.Count > 1)
+            {
+                using ICapturedFrame? secondProbe = await CapturePointAsync(candidateRow[1], options, hardCt).ConfigureAwait(false);
+                if (secondProbe is not null && !string.Equals(secondProbe.Hash, prevSecondHash, StringComparison.Ordinal))
+                {
+                    rowChanged = true;
+                }
+            }
+
+            if (rowChanged)
+            {
+                equalizedGrid[currRowNum] = candidateRow.ToList();
+                if (bestRowIdx + 1 < recheckGrid.Count)
+                {
+                    equalizedGrid[rowCount - 1] = recheckGrid[bestRowIdx + 1].ToList();
+                }
+
+                return true;
+            }
+        }
+
+        if (lastRecheckGrid is not null && lastRecheckGrid.Count > 0)
+        {
+            equalizedGrid[rowCount - 1] = lastRecheckGrid[^1].ToList();
+        }
+
+        return false;
+    }
+
+    private static Task DelayIfPositiveAsync(int delayMs, CancellationToken ct) =>
+        delayMs > 0 ? Task.Delay(delayMs, ct) : Task.CompletedTask;
+}

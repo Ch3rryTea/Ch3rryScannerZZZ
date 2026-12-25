@@ -47,6 +47,7 @@ internal static class Program
                 settingsStore,
                 settingsResult,
                 logger,
+                tessdataDir,
                 resultsDir,
                 debugImagesDir);
 
