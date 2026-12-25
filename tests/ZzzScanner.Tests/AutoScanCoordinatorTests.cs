@@ -343,6 +343,113 @@ public sealed class AutoScanCoordinatorTests
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 
+    [Fact]
+    public async Task RunAsync_HardStopWhilePaused_CancelsCleanlyAndDisposesResources()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        bool pausedOnce = false;
+        adapter.OnBeforeClick = point =>
+        {
+            if (!pausedOnce)
+            {
+                pausedOnce = true;
+                coordinator.Pause();
+                _ = Task.Run(async () =>
+                {
+                    await Task.Delay(30);
+                    coordinator.RequestHardStop();
+                });
+            }
+        };
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.True(result.WasHardCancelled);
+        Assert.Equal(AutoScanState.Cancelled, coordinator.State);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+        Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_ConcurrentInvocationOnSameCoordinator_ThrowsInvalidOperationException()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ]);
+
+        var enteredFirstRun = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var releaseFirstRun = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        adapter.OnBeforeClick = point =>
+        {
+            enteredFirstRun.TrySetResult(true);
+            releaseFirstRun.Task.GetAwaiter().GetResult();
+        };
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        Task<AutoScanResult> firstRun = Task.Run(() => coordinator.RunAsync(FastOptions));
+        try
+        {
+            await enteredFirstRun.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAsync<InvalidOperationException>(() => coordinator.RunAsync(FastOptions));
+        }
+        finally
+        {
+            releaseFirstRun.TrySetResult(true);
+        }
+
+        AutoScanResult result = await firstRun.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, result.Discs.Count);
+    }
+
+    [Fact]
+    public async Task RunAsync_ExternalCancellationToken_UnwindsCleanlyAndDisposesResources()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ]);
+
+        using var cts = new CancellationTokenSource();
+        adapter.OnBeforeClick = point => cts.Cancel();
+
+        var factory = new FakeWorkerFactory(perFrameDelayMs: 25);
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions, cancellationToken: cts.Token)
+            .WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.True(result.WasHardCancelled);
+        Assert.Equal(AutoScanState.Cancelled, coordinator.State);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+        Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;

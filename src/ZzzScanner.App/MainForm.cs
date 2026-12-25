@@ -53,13 +53,20 @@ public sealed class MainForm : Form
     private readonly PictureBox _previewBox;
     private readonly TextBox _logTextBox;
 
+    private readonly CancellationTokenSource _shutdownCts = new();
+
     private GlobalHotkey? _pauseAutoHotkey;
     private AutoScanCoordinator? _activeCoordinator;
+    private Task? _activeAutoScanTask;
+    private Task? _activeManualCaptureTask;
+    private Task? _activeUpdateCheckTask;
     private DateTime _nextAllowedHotkeyUtc = DateTime.MinValue;
     private Rectangle _savedScreenGameArea = Rectangle.Empty;
     private Rectangle _savedScreenDiscArea = Rectangle.Empty;
     private bool _isAutoScanPrepared;
     private bool _isManualCaptureInProgress;
+    private bool _isClosingAfterDrain;
+    private bool _allowCloseAfterDrain;
     private int _lastFailedScanCount;
     private bool _rememberSettings = true;
     private string _ignoredDataVersion = string.Empty;
@@ -313,8 +320,10 @@ public sealed class MainForm : Form
         if (disposing)
         {
             _logger.MessageLogged -= AppendLogLine;
+            _shutdownCts.Cancel();
             _activeCoordinator?.RequestHardStop();
             _pauseAutoHotkey?.Dispose();
+            _shutdownCts.Dispose();
             _toolTip.Dispose();
             _appIcon?.Dispose();
             _boldFont.Dispose();
@@ -455,29 +464,36 @@ public sealed class MainForm : Form
 
     private async void OnFormShown(object? sender, EventArgs e)
     {
-        if (!GameWindowTracker.IsAdministrator())
+        try
         {
-            string adminWarning =
-                $"Ch3rryScanner is not running as Administrator.{Environment.NewLine}{Environment.NewLine}" +
-                "Game window capture, global hotkeys, and automated disc scanning will not work properly without elevation. " +
-                "Please close and restart the app as Administrator.";
-            _logger.Warn("Application started without Administrator privileges.");
-            MessageBox.Show(
-                this,
-                adminWarning,
-                "Ch3rryScanner — Administrator Required",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-        }
+            if (!GameWindowTracker.IsAdministrator())
+            {
+                string adminWarning =
+                    $"Ch3rryScanner is not running as Administrator.{Environment.NewLine}{Environment.NewLine}" +
+                    "Game window capture, global hotkeys, and automated disc scanning will not work properly without elevation. " +
+                    "Please close and restart the app as Administrator.";
+                _logger.Warn("Application started without Administrator privileges.");
+                MessageBox.Show(
+                    this,
+                    adminWarning,
+                    "Ch3rryScanner — Administrator Required",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
 
-        if (IsDisposed || Disposing)
-        {
-            return;
-        }
+            if (IsDisposed || Disposing || _isClosingAfterDrain)
+            {
+                return;
+            }
 
-        if (_checkVersionUpdatesCheck.Checked || _checkDataUpdatesCheck.Checked)
+            if (_checkVersionUpdatesCheck.Checked || _checkDataUpdatesCheck.Checked)
+            {
+                await RunUpdateCheckAsync(isManual: false);
+            }
+        }
+        catch (Exception ex)
         {
-            await RunUpdateCheckAsync(isManual: false);
+            _logger.Error($"Startup check error: {ex.Message}");
         }
     }
 
@@ -491,20 +507,87 @@ public sealed class MainForm : Form
         }
     }
 
-    private void OnFormClosing(object? sender, FormClosingEventArgs e)
+    private async void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
+        if (_allowCloseAfterDrain)
+        {
+            return;
+        }
+
+        if (_isClosingAfterDrain)
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        _shutdownCts.Cancel();
         _activeCoordinator?.RequestHardStop();
         _pauseAutoHotkey?.Unregister();
         TrySaveSettings();
+
+        List<Task> pending = GetPendingBackgroundTasks();
+        if (pending.Count > 0)
+        {
+            e.Cancel = true;
+            _isClosingAfterDrain = true;
+            Enabled = false;
+            try
+            {
+                await Task.WhenAll(pending);
+            }
+            catch
+            {
+                // Logged and handled by the owning background task methods.
+            }
+
+            _allowCloseAfterDrain = true;
+            if (!IsDisposed && !Disposing)
+            {
+                Close();
+            }
+        }
+    }
+
+    private List<Task> GetPendingBackgroundTasks()
+    {
+        var pending = new List<Task>(3);
+        if (_activeAutoScanTask is { IsCompleted: false })
+        {
+            pending.Add(_activeAutoScanTask);
+        }
+
+        if (_activeManualCaptureTask is { IsCompleted: false })
+        {
+            pending.Add(_activeManualCaptureTask);
+        }
+
+        if (_activeUpdateCheckTask is { IsCompleted: false })
+        {
+            pending.Add(_activeUpdateCheckTask);
+        }
+
+        return pending;
     }
 
     private async void OnCheckUpdatesClick(object? sender, EventArgs e)
     {
-        await RunUpdateCheckAsync(isManual: true);
+        try
+        {
+            await RunUpdateCheckAsync(isManual: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"Manual update check error: {ex.Message}");
+        }
     }
 
     private async Task RunUpdateCheckAsync(bool isManual)
     {
+        if (_activeUpdateCheckTask is { IsCompleted: false } || _isClosingAfterDrain)
+        {
+            return;
+        }
+
         _checkUpdatesButton.Enabled = false;
         try
         {
@@ -518,8 +601,10 @@ public sealed class MainForm : Form
                 IgnoredDataVersion: _ignoredDataVersion,
                 LastUpdateCheckDate: _lastUpdateCheckDate);
 
-            UpdateCheckResult result = await _updateChecker.CheckForUpdatesAsync(options);
-            if (IsDisposed || Disposing)
+            Task<UpdateCheckResult> checkTask = _updateChecker.CheckForUpdatesAsync(options, _shutdownCts.Token);
+            _activeUpdateCheckTask = checkTask;
+            UpdateCheckResult result = await checkTask;
+            if (IsDisposed || Disposing || _isClosingAfterDrain || _shutdownCts.IsCancellationRequested)
             {
                 return;
             }
@@ -538,9 +623,15 @@ public sealed class MainForm : Form
 
             if (result.HasAnyUpdate)
             {
+                if (!isManual && (_activeCoordinator is not null || _isManualCaptureInProgress))
+                {
+                    _logger.Info("Skipping startup update prompt because a scan is currently active.");
+                    return;
+                }
+
                 using var prompt = new UpdatePromptDialog(result.ProgramUpdate, result.DataUpdate);
                 prompt.ShowDialog(this);
-                if (!IsDisposed && !Disposing)
+                if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
                 {
                     HandleUpdatePromptOutcome(prompt.Outcome);
                 }
@@ -555,10 +646,14 @@ public sealed class MainForm : Form
                     MessageBoxIcon.Information);
             }
         }
+        catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested)
+        {
+            // Form is closing; suppress shutdown cancellation noise.
+        }
         catch (Exception ex)
         {
             _logger.Error($"Update check failed: {ex.Message}");
-            if (isManual && !IsDisposed && !Disposing)
+            if (isManual && !IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 MessageBox.Show(
                     this,
@@ -570,7 +665,8 @@ public sealed class MainForm : Form
         }
         finally
         {
-            if (!IsDisposed && !Disposing)
+            _activeUpdateCheckTask = null;
+            if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 _checkUpdatesButton.Enabled = _activeCoordinator is null && !_isManualCaptureInProgress;
             }
@@ -591,38 +687,38 @@ public sealed class MainForm : Form
             _logger.Info($"Ignored game data version '{_ignoredDataVersion}'.");
         }
 
-        if (outcome.ApplyDataUpdate && !string.IsNullOrWhiteSpace(outcome.NewDataJson))
-        {
-            ApplyDataUpdateAndRestart(outcome.NewDataJson);
-            return;
-        }
-
         if (outcome.OpenReleasePage && outcome.ReleasePageUri is not null)
         {
             if (!GitHubUpdateChecker.IsTrustedReleasePageUri(outcome.ReleasePageUri))
             {
                 _logger.Warn($"Blocked untrusted release URL: {outcome.ReleasePageUri}");
-                return;
             }
-
-            TrySaveSettings();
-            try
+            else
             {
-                using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
+                TrySaveSettings();
+                try
                 {
-                    UseShellExecute = true,
-                });
+                    using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
+                    {
+                        UseShellExecute = true,
+                    });
+                }
+                catch (Win32Exception ex)
+                {
+                    _logger.Error($"Failed to open release page: {ex.Message}");
+                    MessageBox.Show(
+                        this,
+                        $"Could not open the release page in your browser: {ex.Message}",
+                        "Open Release Page Failed",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Warning);
+                }
             }
-            catch (Win32Exception ex)
-            {
-                _logger.Error($"Failed to open release page: {ex.Message}");
-                MessageBox.Show(
-                    this,
-                    $"Could not open the release page in your browser: {ex.Message}",
-                    "Open Release Page Failed",
-                    MessageBoxButtons.OK,
-                    MessageBoxIcon.Warning);
-            }
+        }
+
+        if (outcome.ApplyDataUpdate && !string.IsNullOrWhiteSpace(outcome.NewDataJson))
+        {
+            ApplyDataUpdateAndRestart(outcome.NewDataJson);
         }
     }
 
@@ -708,17 +804,31 @@ public sealed class MainForm : Form
 
     private async void OnPrepareAutoClick(object? sender, EventArgs e)
     {
-        await CaptureAndScanCurrentDiscAsync(addToStoredList: false);
+        try
+        {
+            await CaptureAndScanCurrentDiscAsync(addToStoredList: false);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"Prepare Auto Scan error: {ex.Message}");
+        }
     }
 
     private async void OnAddDiscClick(object? sender, EventArgs e)
     {
-        await CaptureAndScanCurrentDiscAsync(addToStoredList: true);
+        try
+        {
+            await CaptureAndScanCurrentDiscAsync(addToStoredList: true);
+        }
+        catch (Exception ex)
+        {
+            _logger.Error($"Add Disc error: {ex.Message}");
+        }
     }
 
     private async Task CaptureAndScanCurrentDiscAsync(bool addToStoredList)
     {
-        if (_activeCoordinator is not null || _isManualCaptureInProgress)
+        if (_activeCoordinator is not null || _isManualCaptureInProgress || _isClosingAfterDrain)
         {
             return;
         }
@@ -734,24 +844,27 @@ public sealed class MainForm : Form
 
         try
         {
+            Task<(Bitmap CardBitmap, Rectangle ScreenGameBounds, Rectangle ScreenDiscBounds, DiscScanResult ScanResult)> workerTask =
+                Task.Run(() => CaptureAndScanDiscOnWorker(screenDebugPath, formHandle));
+            _activeManualCaptureTask = workerTask;
+
             (Bitmap cardBitmap, Rectangle screenGameBounds, Rectangle screenDiscBounds, DiscScanResult result) =
-                await Task.Run(() => CaptureAndScanDiscOnWorker(screenDebugPath, formHandle));
+                await workerTask;
 
             using (cardBitmap)
             {
-                if (IsDisposed || Disposing)
+                if (IsDisposed || Disposing || _isClosingAfterDrain || _shutdownCts.IsCancellationRequested)
                 {
                     return;
                 }
-
-                _savedScreenGameArea = screenGameBounds;
-                _savedScreenDiscArea = screenDiscBounds;
 
                 UpdatePreview(cardBitmap);
                 _logger.Info($"Captured disc area ({screenDiscBounds.Width}x{screenDiscBounds.Height}px).");
 
                 if (result.IsSuccess && result.Disc is not null)
                 {
+                    _savedScreenGameArea = screenGameBounds;
+                    _savedScreenDiscArea = screenDiscBounds;
                     _isAutoScanPrepared = true;
                     SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
 
@@ -812,8 +925,9 @@ public sealed class MainForm : Form
         }
         finally
         {
+            _activeManualCaptureTask = null;
             _isManualCaptureInProgress = false;
-            if (!IsDisposed && !Disposing)
+            if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 SetControlsForBusyCapture(isBusy: false);
             }
@@ -892,91 +1006,95 @@ public sealed class MainForm : Form
 
     private async void OnStartAutoClick(object? sender, EventArgs e)
     {
-        if (_activeCoordinator is not null || _isManualCaptureInProgress)
+        if (_activeCoordinator is not null || _isManualCaptureInProgress || _isClosingAfterDrain)
         {
             return;
         }
 
-        if (!GameWindowTracker.IsAdministrator())
+        AutoScanResult? result = null;
+        bool started = false;
+        try
         {
-            MessageBox.Show(
-                this,
-                "Auto-scan requires running Ch3rryScanner as Administrator so input can reach Zenless Zone Zero.",
-                "Administrator Required",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-            return;
-        }
+            if (!GameWindowTracker.IsAdministrator())
+            {
+                MessageBox.Show(
+                    this,
+                    "Auto-scan requires running Ch3rryScanner as Administrator so input can reach Zenless Zone Zero.",
+                    "Administrator Required",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
 
-        if (!_isAutoScanPrepared || _savedScreenGameArea == Rectangle.Empty || _savedScreenDiscArea == Rectangle.Empty)
-        {
-            MessageBox.Show(
-                this,
-                "Run 'Prepare Auto Scan' first to verify the game window and disc card OCR.",
-                "Preparation Required",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            return;
-        }
+            if (!_isAutoScanPrepared || _savedScreenGameArea == Rectangle.Empty || _savedScreenDiscArea == Rectangle.Empty)
+            {
+                MessageBox.Show(
+                    this,
+                    "Run 'Prepare Auto Scan' first to verify the game window and disc card OCR.",
+                    "Preparation Required",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+                return;
+            }
 
-        if (!TryRevalidateGameWindowBeforeAutoScan())
-        {
-            return;
-        }
-
-        AppSettings settings = ReadCurrentSettings();
-        int workerCount = Math.Clamp(Environment.ProcessorCount, 2, 6);
-        var options = new AutoScanOptions(
-            GameArea: new GridRect(
-                _savedScreenGameArea.X,
-                _savedScreenGameArea.Y,
-                _savedScreenGameArea.Width,
-                _savedScreenGameArea.Height),
-            DiscArea: new GridRect(
-                _savedScreenDiscArea.X,
-                _savedScreenDiscArea.Y,
-                _savedScreenDiscArea.Width,
-                _savedScreenDiscArea.Height),
-            ClickSleepWaitMs: settings.ClickSleepWaitMs,
-            ScrollSleepWaitMs: settings.ScrollSleepWaitMs,
-            RecheckWaitMs: settings.RecheckWaitMs,
-            WorkerCount: workerCount,
-            SaveDebugImages: settings.SaveDebugImages);
-
-        var captureAdapter = new Win32AutoScanCaptureAdapter(_windowTracker, _debugImagesDirectory, _logger);
-        var workerFactory = new TesseractOcrWorkerFactory(_tessdataDirectory, _catalog);
-        var coordinator = new AutoScanCoordinator(captureAdapter, workerFactory);
-        _activeCoordinator = coordinator;
-
-        _pauseAutoHotkey = new GlobalHotkey(Handle, PauseAutoHotkeyId, Keys.Escape);
-        if (!_pauseAutoHotkey.Register())
-        {
-            _logger.Warn("Could not register Esc hotkey for auto-scan pause.");
-        }
-
-        SetControlsForAutoScan(isActive: true);
-        UpdateAutoButtonsForState(AutoScanState.Running);
-
-        var progress = new Progress<AutoScanProgress>(p =>
-        {
-            if (IsDisposed || Disposing || !ReferenceEquals(_activeCoordinator, coordinator))
+            if (!TryRevalidateGameWindowBeforeAutoScan())
             {
                 return;
             }
 
-            SetAutoStatus(
-                $"Auto-Scan: {p.State} | Cap: {p.CapturedCount}, OK: {p.SucceededCount}, Fail: {p.FailedCount}",
-                SystemColors.ControlText,
-                bold: false);
-            UpdateAutoButtonsForState(p.State);
-        });
+            AppSettings settings = ReadCurrentSettings();
+            int workerCount = Math.Clamp(Environment.ProcessorCount, 2, 6);
+            var options = new AutoScanOptions(
+                GameArea: new GridRect(
+                    _savedScreenGameArea.X,
+                    _savedScreenGameArea.Y,
+                    _savedScreenGameArea.Width,
+                    _savedScreenGameArea.Height),
+                DiscArea: new GridRect(
+                    _savedScreenDiscArea.X,
+                    _savedScreenDiscArea.Y,
+                    _savedScreenDiscArea.Width,
+                    _savedScreenDiscArea.Height),
+                ClickSleepWaitMs: settings.ClickSleepWaitMs,
+                ScrollSleepWaitMs: settings.ScrollSleepWaitMs,
+                RecheckWaitMs: settings.RecheckWaitMs,
+                WorkerCount: workerCount,
+                SaveDebugImages: settings.SaveDebugImages);
 
-        AutoScanResult? result = null;
-        try
-        {
+            var captureAdapter = new Win32AutoScanCaptureAdapter(_windowTracker, _debugImagesDirectory, _logger);
+            var workerFactory = new TesseractOcrWorkerFactory(_tessdataDirectory, _catalog);
+            var coordinator = new AutoScanCoordinator(captureAdapter, workerFactory);
+            _activeCoordinator = coordinator;
+            started = true;
+
+            _pauseAutoHotkey = new GlobalHotkey(Handle, PauseAutoHotkeyId, Keys.Escape);
+            if (!_pauseAutoHotkey.Register())
+            {
+                _logger.Warn("Could not register Esc hotkey for auto-scan pause.");
+            }
+
+            SetControlsForAutoScan(isActive: true);
+            UpdateAutoButtonsForState(AutoScanState.Running);
+
+            var progress = new Progress<AutoScanProgress>(p =>
+            {
+                if (IsDisposed || Disposing || _isClosingAfterDrain || !ReferenceEquals(_activeCoordinator, coordinator))
+                {
+                    return;
+                }
+
+                SetAutoStatus(
+                    $"Auto-Scan: {p.State} | Cap: {p.CapturedCount}, OK: {p.SucceededCount}, Fail: {p.FailedCount}",
+                    SystemColors.ControlText,
+                    bold: false);
+                UpdateAutoButtonsForState(p.State);
+            });
+
             _logger.Info($"Starting auto-scan with {workerCount} OCR worker(s)...");
-            result = await coordinator.RunAsync(options, progress);
-            if (IsDisposed || Disposing)
+            Task<AutoScanResult> scanTask = coordinator.RunAsync(options, progress, _shutdownCts.Token);
+            _activeAutoScanTask = scanTask;
+            result = await scanTask;
+            if (IsDisposed || Disposing || _isClosingAfterDrain || _shutdownCts.IsCancellationRequested)
             {
                 return;
             }
@@ -992,7 +1110,7 @@ public sealed class MainForm : Form
         catch (InvalidOperationException ex)
         {
             _logger.Error($"Auto-scan stopped: {ex.Message}");
-            if (!IsDisposed && !Disposing)
+            if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 GameWindowTracker.BringWindowToFront(Handle);
                 MessageBox.Show(this, ex.Message, "Auto-Scan Stopped", MessageBoxButtons.OK, MessageBoxIcon.Warning);
@@ -1001,7 +1119,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _logger.Error($"Auto-scan error: {ex.Message}");
-            if (!IsDisposed && !Disposing)
+            if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 GameWindowTracker.BringWindowToFront(Handle);
                 MessageBox.Show(this, $"Auto-scan encountered an error: {ex.Message}", "Auto-Scan Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
@@ -1009,11 +1127,12 @@ public sealed class MainForm : Form
         }
         finally
         {
+            _activeAutoScanTask = null;
             _pauseAutoHotkey?.Dispose();
             _pauseAutoHotkey = null;
             _activeCoordinator = null;
 
-            if (!IsDisposed && !Disposing)
+            if (started && !IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 SetControlsForAutoScan(isActive: false);
                 if (_isAutoScanPrepared)
@@ -1027,7 +1146,7 @@ public sealed class MainForm : Form
             }
         }
 
-        if (result is not null && !IsDisposed && !Disposing)
+        if (result is not null && !IsDisposed && !Disposing && !_isClosingAfterDrain)
         {
             NotifyAutoScanCompleted(result);
         }
