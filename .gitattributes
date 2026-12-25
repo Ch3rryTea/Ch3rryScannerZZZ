@@ -1,0 +1,12 @@
+# Enforce LF line endings for all text/source files to match .editorconfig (end_of_line = lf)
+* text=auto eol=lf
+
+# Keep PowerShell scripts LF (compatible with Windows PowerShell 5.1+ and PS 7+)
+*.ps1 text eol=lf
+
+# Explicitly mark binary assets so Git never alters them
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.traineddata binary
+*.zip binary

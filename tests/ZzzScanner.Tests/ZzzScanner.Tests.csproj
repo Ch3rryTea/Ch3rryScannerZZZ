@@ -1,5 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
     <RootNamespace>ZzzScanner.Tests</RootNamespace>
@@ -21,9 +22,12 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\ZzzScanner.Core\ZzzScanner.Core.csproj" />
+    <ProjectReference Include="..\..\src\ZzzScanner.Vision\ZzzScanner.Vision.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="..\Fixtures\Golden\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="Fixtures\Golden" />
+    <Content Include="..\Fixtures\Golden\screenshots\*.png" CopyToOutputDirectory="PreserveNewest" LinkBase="Fixtures\Golden\screenshots" />
+    <Content Include="..\..\assets\tessdata\*.traineddata" CopyToOutputDirectory="PreserveNewest" LinkBase="assets\tessdata" />
   </ItemGroup>
 </Project>
