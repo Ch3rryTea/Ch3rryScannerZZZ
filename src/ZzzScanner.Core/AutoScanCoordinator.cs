@@ -209,7 +209,7 @@ public sealed class AutoScanCoordinator
                         {
                             using (frame)
                             {
-                                DiscOcrWorkerResult result = worker.ProcessFrame(frame);
+                                DiscOcrWorkerResult result = worker.ProcessFrame(frame, hardCt);
                                 Interlocked.Increment(ref processedCount);
                                 if (result.IsSuccess && result.Disc is not null)
                                 {
@@ -466,9 +466,9 @@ public sealed class AutoScanCoordinator
         await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
 
         var originPoint = new GridPoint(options.GameArea.X, options.GameArea.Y);
-        _captureAdapter.MoveCursor(originPoint);
+        await ExecuteInputWithFocusRecoveryAsync(() => _captureAdapter.MoveCursor(originPoint), report, hardCt).ConfigureAwait(false);
         await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
-        _captureAdapter.MoveCursor(originPoint);
+        await ExecuteInputWithFocusRecoveryAsync(() => _captureAdapter.MoveCursor(originPoint), report, hardCt).ConfigureAwait(false);
         await DelayIfPositiveAsync(options.InitialCursorDelayMs, hardCt).ConfigureAwait(false);
 
         List<List<GridPoint>> equalizedGrid = _captureAdapter
@@ -517,7 +517,7 @@ public sealed class AutoScanCoordinator
                         break;
                     }
 
-                    ICapturedFrame? frame = await CapturePointAsync(pt, options, hardCt).ConfigureAwait(false);
+                    ICapturedFrame? frame = await CapturePointAsync(pt, options, report, hardCt).ConfigureAwait(false);
                     if (frame is not null)
                     {
                         rowFrames.Add(frame);
@@ -627,10 +627,16 @@ public sealed class AutoScanCoordinator
     private async Task<ICapturedFrame?> CapturePointAsync(
         GridPoint pt,
         AutoScanOptions options,
+        Action<string> report,
         CancellationToken hardCt)
     {
         hardCt.ThrowIfCancellationRequested();
-        _captureAdapter.LeftClick(pt);
+        await ExecuteInputWithFocusRecoveryAsync(() => _captureAdapter.LeftClick(pt), report, hardCt).ConfigureAwait(false);
+        if (_softStopRequested)
+        {
+            return null;
+        }
+
         await DelayIfPositiveAsync(options.ClickSleepWaitMs, hardCt).ConfigureAwait(false);
 
         for (int attempt = 0; attempt <= MaxFadeRetries; attempt++)
@@ -674,7 +680,12 @@ public sealed class AutoScanCoordinator
                 return false;
             }
 
-            _captureAdapter.ScrollVertical(scrollPoint, -1);
+            await ExecuteInputWithFocusRecoveryAsync(() => _captureAdapter.ScrollVertical(scrollPoint, -1), report, hardCt).ConfigureAwait(false);
+            if (_softStopRequested)
+            {
+                return false;
+            }
+
             await DelayIfPositiveAsync(options.ScrollSleepWaitMs, hardCt).ConfigureAwait(false);
 
             IReadOnlyList<IReadOnlyList<GridPoint>> recheckGrid = _captureAdapter.CaptureAndDetectGrid(gridArea);
@@ -692,7 +703,7 @@ public sealed class AutoScanCoordinator
             }
 
             bool rowChanged = false;
-            using (ICapturedFrame? firstProbe = await CapturePointAsync(candidateRow[0], options, hardCt).ConfigureAwait(false))
+            using (ICapturedFrame? firstProbe = await CapturePointAsync(candidateRow[0], options, report, hardCt).ConfigureAwait(false))
             {
                 if (firstProbe is not null && !string.Equals(firstProbe.Hash, prevFirstHash, StringComparison.Ordinal))
                 {
@@ -702,7 +713,7 @@ public sealed class AutoScanCoordinator
 
             if (!rowChanged && candidateRow.Count > 1)
             {
-                using ICapturedFrame? secondProbe = await CapturePointAsync(candidateRow[1], options, hardCt).ConfigureAwait(false);
+                using ICapturedFrame? secondProbe = await CapturePointAsync(candidateRow[1], options, report, hardCt).ConfigureAwait(false);
                 if (secondProbe is not null && !string.Equals(secondProbe.Hash, prevSecondHash, StringComparison.Ordinal))
                 {
                     rowChanged = true;
@@ -727,6 +738,39 @@ public sealed class AutoScanCoordinator
         }
 
         return false;
+    }
+
+    private async Task ExecuteInputWithFocusRecoveryAsync(
+        Action inputAction,
+        Action<string> report,
+        CancellationToken hardCt)
+    {
+        while (true)
+        {
+            await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+            if (_softStopRequested)
+            {
+                return;
+            }
+
+            hardCt.ThrowIfCancellationRequested();
+            try
+            {
+                inputAction();
+                return;
+            }
+            catch (GameFocusLostException)
+            {
+                if (_softStopRequested || _hardStopRequested || hardCt.IsCancellationRequested)
+                {
+                    hardCt.ThrowIfCancellationRequested();
+                    return;
+                }
+
+                Pause();
+                report("Paused (game lost focus). Click Resume or Stop Now.");
+            }
+        }
     }
 
     private static Task DelayIfPositiveAsync(int delayMs, CancellationToken ct)

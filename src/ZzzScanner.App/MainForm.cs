@@ -327,7 +327,9 @@ public sealed class MainForm : Form
             _appIcon?.Dispose();
             _boldFont.Dispose();
             _monoFont.Dispose();
-            _previewBox.Image?.Dispose();
+            Image? preview = _previewBox.Image;
+            _previewBox.Image = null;
+            preview?.Dispose();
         }
 
         base.Dispose(disposing);
@@ -506,42 +508,55 @@ public sealed class MainForm : Form
 
     private async void OnFormClosing(object? sender, FormClosingEventArgs e)
     {
-        if (_allowCloseAfterDrain)
+        try
         {
-            return;
+            if (_allowCloseAfterDrain)
+            {
+                return;
+            }
+
+            if (_isClosingAfterDrain)
+            {
+                e.Cancel = e.CloseReason is not (CloseReason.WindowsShutDown or CloseReason.ApplicationExitCall);
+                return;
+            }
+
+            _shutdownCts.Cancel();
+            _activeCoordinator?.RequestHardStop();
+            _pauseAutoHotkey?.Unregister();
+            TrySaveSettings();
+
+            if (e.CloseReason is CloseReason.WindowsShutDown or CloseReason.ApplicationExitCall)
+            {
+                _allowCloseAfterDrain = true;
+                return;
+            }
+
+            List<Task> pending = GetPendingBackgroundTasks();
+            if (pending.Count > 0)
+            {
+                e.Cancel = true;
+                _isClosingAfterDrain = true;
+                Enabled = false;
+                try
+                {
+                    await Task.WhenAll(pending).WaitAsync(TimeSpan.FromSeconds(5));
+                }
+                catch
+                {
+                    // Logged and handled by the owning background task methods or bounded shutdown timeout.
+                }
+
+                _allowCloseAfterDrain = true;
+                if (!IsDisposed && !Disposing)
+                {
+                    Close();
+                }
+            }
         }
-
-        if (_isClosingAfterDrain)
+        catch (Exception ex)
         {
-            e.Cancel = true;
-            return;
-        }
-
-        _shutdownCts.Cancel();
-        _activeCoordinator?.RequestHardStop();
-        _pauseAutoHotkey?.Unregister();
-        TrySaveSettings();
-
-        List<Task> pending = GetPendingBackgroundTasks();
-        if (pending.Count > 0)
-        {
-            e.Cancel = true;
-            _isClosingAfterDrain = true;
-            Enabled = false;
-            try
-            {
-                await Task.WhenAll(pending);
-            }
-            catch
-            {
-                // Logged and handled by the owning background task methods.
-            }
-
-            _allowCloseAfterDrain = true;
-            if (!IsDisposed && !Disposing)
-            {
-                Close();
-            }
+            _logger.Error($"Form closing error: {ex.Message}");
         }
     }
 
@@ -849,8 +864,9 @@ public sealed class MainForm : Form
 
         try
         {
+            CancellationToken shutdownToken = _shutdownCts.Token;
             Task<(Bitmap CardBitmap, Rectangle ScreenGameBounds, Rectangle ScreenDiscBounds, DiscScanResult ScanResult)> workerTask =
-                Task.Run(() => CaptureAndScanDiscOnWorker(screenDebugPath, formHandle));
+                Task.Run(() => CaptureAndScanDiscOnWorker(screenDebugPath, formHandle, shutdownToken), shutdownToken);
             _activeManualCaptureTask = workerTask;
 
             (Bitmap cardBitmap, Rectangle screenGameBounds, Rectangle screenDiscBounds, DiscScanResult result) =
@@ -904,6 +920,10 @@ public sealed class MainForm : Form
                 }
             }
         }
+        catch (OperationCanceledException) when (_shutdownCts.IsCancellationRequested || _isClosingAfterDrain)
+        {
+            // Form is closing; suppress error dialogs.
+        }
         catch (InvalidOperationException ex)
         {
             HandleManualCaptureFailure(actionName, addToStoredList, ex.Message, showDialog: true);
@@ -940,8 +960,9 @@ public sealed class MainForm : Form
     }
 
     private (Bitmap CardBitmap, Rectangle ScreenGameBounds, Rectangle ScreenDiscBounds, DiscScanResult ScanResult)
-        CaptureAndScanDiscOnWorker(string? screenDebugPath, IntPtr formHandle)
+        CaptureAndScanDiscOnWorker(string? screenDebugPath, IntPtr formHandle, CancellationToken cancellationToken)
     {
+        cancellationToken.ThrowIfCancellationRequested();
         bool attached = _windowTracker.TryAttachGameProcess();
         Rectangle captureBounds = Rectangle.Empty;
         bool hasDirectBounds = false;
@@ -983,7 +1004,7 @@ public sealed class MainForm : Form
                 relativeDiscRect.Width,
                 relativeDiscRect.Height);
 
-            DiscScanResult result = _pipeline.ScanDiscCard(cardBitmap);
+            DiscScanResult result = _pipeline.ScanDiscCard(cardBitmap, cancellationToken: cancellationToken);
             Bitmap completedBitmap = cardBitmap;
             cardBitmap = null;
             return (completedBitmap, screenGameBounds, screenDiscBounds, result);
@@ -996,14 +1017,15 @@ public sealed class MainForm : Form
 
     private void HandleManualCaptureFailure(string actionName, bool addToStoredList, string message, bool showDialog)
     {
-        if (!addToStoredList && !IsDisposed && !Disposing)
+        bool canUpdateUi = !IsDisposed && !Disposing && !_isClosingAfterDrain && !_shutdownCts.IsCancellationRequested;
+        if (!addToStoredList && canUpdateUi)
         {
             _isAutoScanPrepared = false;
             SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
         }
 
         _logger.Error($"{actionName} failed: {message}");
-        if (showDialog && !IsDisposed && !Disposing)
+        if (showDialog && canUpdateUi)
         {
             MessageBox.Show(this, message, $"{actionName} Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
@@ -1088,11 +1110,17 @@ public sealed class MainForm : Form
                     return;
                 }
 
+                AutoScanState liveState = coordinator.State;
+                if (liveState == AutoScanState.Paused)
+                {
+                    _pauseAutoHotkey?.Unregister();
+                }
+
                 SetAutoStatus(
-                    $"Auto-Scan: {p.State} | Cap: {p.CapturedCount}, OK: {p.SucceededCount}, Fail: {p.FailedCount}",
+                    $"Auto-Scan: {liveState} | Cap: {p.CapturedCount}, OK: {p.SucceededCount}, Fail: {p.FailedCount}",
                     SystemColors.ControlText,
                     bold: false);
-                UpdateAutoButtonsForState(p.State);
+                UpdateAutoButtonsForState(liveState);
             });
 
             _logger.Info($"Starting auto-scan with {workerCount} OCR worker(s)...");
@@ -1388,6 +1416,7 @@ public sealed class MainForm : Form
         bool hasStored = !isBusy && _scannedDiscs.Count > 0;
         _clearButton.Enabled = hasStored;
         _exportZodButton.Enabled = hasStored;
+        SetOptionsControlsEnabled(!isBusy);
     }
 
     private void SetControlsForAutoScan(bool isActive)
@@ -1404,6 +1433,16 @@ public sealed class MainForm : Form
 
         _pauseResumeButton.Enabled = isActive;
         _stopHardButton.Enabled = isActive;
+        SetOptionsControlsEnabled(!isActive);
+    }
+
+    private void SetOptionsControlsEnabled(bool enabled)
+    {
+        _processHandleCheck.Enabled = enabled;
+        _saveDebugImagesCheck.Enabled = enabled;
+        _clickWaitInput.Enabled = enabled;
+        _scrollWaitInput.Enabled = enabled;
+        _recheckWaitInput.Enabled = enabled;
     }
 
     private void UpdateAutoButtonsForState(AutoScanState state)

@@ -67,9 +67,9 @@ public sealed class Win32AutoScanCaptureAdapterTests
                 leftClickAction: (_, _) => inputCalls++,
                 scrollVerticalAction: (_, _, _) => inputCalls++);
 
-            Assert.Throws<InvalidOperationException>(() => adapter.MoveCursor(new GridPoint(200, 200)));
-            Assert.Throws<InvalidOperationException>(() => adapter.LeftClick(new GridPoint(200, 200)));
-            Assert.Throws<InvalidOperationException>(() => adapter.ScrollVertical(new GridPoint(200, 200), -1));
+            Assert.Throws<GameFocusLostException>(() => adapter.MoveCursor(new GridPoint(200, 200)));
+            Assert.Throws<GameFocusLostException>(() => adapter.LeftClick(new GridPoint(200, 200)));
+            Assert.Throws<GameFocusLostException>(() => adapter.ScrollVertical(new GridPoint(200, 200), -1));
             Assert.Equal(0, inputCalls);
         }
         finally

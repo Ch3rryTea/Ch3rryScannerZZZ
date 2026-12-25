@@ -11,9 +11,27 @@ public interface ICapturedFrame : IDisposable
 
 public sealed record DiscOcrWorkerResult(bool IsSuccess, Disc? Disc, string? ErrorMessage);
 
+public sealed class GameFocusLostException : Exception
+{
+    public GameFocusLostException()
+        : base("Zenless Zone Zero lost focus during auto-scan.")
+    {
+    }
+
+    public GameFocusLostException(string message)
+        : base(message)
+    {
+    }
+
+    public GameFocusLostException(string message, Exception innerException)
+        : base(message, innerException)
+    {
+    }
+}
+
 public interface IDiscOcrWorker : IDisposable
 {
-    DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame);
+    DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame, CancellationToken cancellationToken = default);
 }
 
 public interface IDiscOcrWorkerFactory

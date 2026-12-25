@@ -450,6 +450,55 @@ public sealed class AutoScanCoordinatorTests
         Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
     }
 
+    [Fact]
+    public async Task RunAsync_FocusLostDuringInput_AutoPausesAndRetriesAfterResume()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+        var pausedSignal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        bool threwFocusLostOnce = false;
+        adapter.OnBeforeClick = point =>
+        {
+            if (!threwFocusLostOnce)
+            {
+                threwFocusLostOnce = true;
+                throw new GameFocusLostException("Simulated focus loss from clicking Pause.");
+            }
+        };
+
+        var progress = new Progress<AutoScanProgress>(p =>
+        {
+            if (p.State == AutoScanState.Paused)
+            {
+                pausedSignal.TrySetResult(true);
+            }
+        });
+
+        Task<AutoScanResult> runTask = Task.Run(() => coordinator.RunAsync(FastOptions, progress));
+        await pausedSignal.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(AutoScanState.Paused, coordinator.State);
+
+        coordinator.Resume();
+        AutoScanResult result = await runTask.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(2, result.Discs.Count);
+        Assert.True(adapter.BringToFrontCalls >= 2);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;
@@ -588,8 +637,9 @@ public sealed class AutoScanCoordinatorTests
 
             public bool IsDisposed { get; private set; }
 
-            public DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame)
+            public DiscOcrWorkerResult ProcessFrame(ICapturedFrame frame, CancellationToken cancellationToken = default)
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 if (_delayMs > 0)
                 {
                     Thread.Sleep(_delayMs);
