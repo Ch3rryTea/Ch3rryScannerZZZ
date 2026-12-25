@@ -29,6 +29,7 @@ settings.json
 *.log
 DebugImages/
 CapturedImages/
+Scan_Results/
 ScannerOutput/
 
 # OS metadata
