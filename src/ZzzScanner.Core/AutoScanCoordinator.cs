@@ -493,142 +493,184 @@ public sealed class AutoScanCoordinator
             gridArea.Y + (gridArea.Height / 2));
 
         List<string> prevRowHashes = [];
+        List<ICapturedFrame?> prefetchedRowFrames = [];
+        int prefetchedColumnCount = 0;
+        bool isCurrentRowBottomVisibleRow = false;
+        bool reachedBottomOfList = false;
 
         int currRowNum = 0;
-        while (currRowNum < rowCount && !_softStopRequested)
+        try
         {
-            await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
-            if (_softStopRequested)
+            while (currRowNum < rowCount && !_softStopRequested)
             {
-                break;
-            }
-
-            List<GridPoint> currentRow = equalizedGrid[currRowNum];
-            var rowFrames = new List<ICapturedFrame?>(currentRow.Count);
-
-            try
-            {
-                foreach (GridPoint pt in currentRow)
+                await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+                if (_softStopRequested)
                 {
-                    await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
-                    if (_softStopRequested)
-                    {
-                        break;
-                    }
-
-                    ICapturedFrame? frame = await CapturePointAsync(pt, options, report, hardCt).ConfigureAwait(false);
-                    if (frame is not null)
-                    {
-                        rowFrames.Add(frame);
-                    }
+                    break;
                 }
 
-                if (rowFrames.Count == 0)
+                List<GridPoint> currentRow = equalizedGrid[currRowNum];
+                List<ICapturedFrame?> rowFrames;
+                int startCol;
+
+                if (prefetchedColumnCount > 0)
                 {
-                    currRowNum++;
-                    continue;
+                    rowFrames = prefetchedRowFrames;
+                    startCol = prefetchedColumnCount;
+                    prefetchedRowFrames = [];
+                    prefetchedColumnCount = 0;
+                }
+                else
+                {
+                    rowFrames = new List<ICapturedFrame?>(currentRow.Count);
+                    startCol = 0;
                 }
 
-                var thisRowHashes = new List<string>(rowFrames.Count);
-                for (int i = 0; i < rowFrames.Count; i++)
-                {
-                    if (rowFrames[i] is ICapturedFrame capturedFrame)
-                    {
-                        thisRowHashes.Add(capturedFrame.Hash);
-                    }
-                }
+                bool currentRowIsBottomVisible = isCurrentRowBottomVisibleRow;
+                isCurrentRowBottomVisibleRow = false;
 
-                bool sameAsPreviousRow = IsSamePhysicalRow(thisRowHashes, prevRowHashes);
-
-                bool enqueue = true;
-                bool increment = true;
-                bool shouldScroll = false;
-
-                if (currRowNum == rowCount - 2 && rowCount > 2)
+                try
                 {
-                    if (sameAsPreviousRow)
+                    for (int col = startCol; col < currentRow.Count; col++)
                     {
-                        enqueue = false;
-                        increment = true;
-                    }
-                    else
-                    {
-                        enqueue = true;
-                        increment = false;
-                        shouldScroll = true;
-                    }
-                }
-                else if (currRowNum == rowCount - 1 && rowCount != 1)
-                {
-                    if (sameAsPreviousRow)
-                    {
-                        enqueue = false;
-                    }
-                    else
-                    {
-                        TrimTrailingDuplicateFrames(rowFrames);
-                    }
-                }
+                        await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+                        if (_softStopRequested)
+                        {
+                            break;
+                        }
 
-                if (enqueue)
-                {
+                        ICapturedFrame? frame = await CapturePointAsync(currentRow[col], options, report, hardCt)
+                            .ConfigureAwait(false);
+                        if (frame is not null)
+                        {
+                            rowFrames.Add(frame);
+                        }
+                    }
+
+                    if (rowFrames.Count == 0)
+                    {
+                        currRowNum++;
+                        continue;
+                    }
+
+                    var thisRowHashes = new List<string>(rowFrames.Count);
                     for (int i = 0; i < rowFrames.Count; i++)
                     {
-                        ICapturedFrame? frame = rowFrames[i];
-                        if (frame is null)
+                        if (rowFrames[i] is ICapturedFrame capturedFrame)
                         {
-                            continue;
-                        }
-
-                        rowFrames[i] = null;
-                        try
-                        {
-                            await writer.WriteAsync(frame, hardCt).ConfigureAwait(false);
-                            onCaptured();
-                            report($"Captured row {currRowNum + 1}/{rowCount}...");
-                        }
-                        catch
-                        {
-                            frame.Dispose();
-                            throw;
+                            thisRowHashes.Add(capturedFrame.Hash);
                         }
                     }
-                }
 
-                prevRowHashes = thisRowHashes;
+                    bool sameAsPreviousRow = IsSamePhysicalRow(thisRowHashes, prevRowHashes);
 
-                if (shouldScroll && !_softStopRequested)
-                {
-                    bool scrolled = await TryScrollAndUpdateGridAsync(
-                        options,
-                        gridArea,
-                        scrollPoint,
-                        equalizedGrid,
-                        currRowNum,
-                        rowCount,
-                        baseScrollRowY,
-                        prevRowHashes,
-                        report,
-                        hardCt).ConfigureAwait(false);
+                    bool enqueue = true;
+                    bool increment = true;
+                    bool shouldScroll = false;
 
-                    if (!scrolled)
+                    if (currRowNum == rowCount - 2 && rowCount > 2 && !reachedBottomOfList)
                     {
-                        increment = true;
+                        if (sameAsPreviousRow)
+                        {
+                            enqueue = false;
+                            increment = true;
+                        }
+                        else
+                        {
+                            int originalFrameCount = rowFrames.Count;
+                            if (currentRowIsBottomVisible)
+                            {
+                                TrimTrailingDuplicateFrames(rowFrames);
+                            }
+
+                            bool trimmedPartialBottomRow =
+                                currentRowIsBottomVisible && rowFrames.Count < originalFrameCount;
+                            enqueue = true;
+                            increment = trimmedPartialBottomRow;
+                            shouldScroll = !trimmedPartialBottomRow;
+                        }
+                    }
+                    else if (currRowNum == rowCount - 1 && rowCount != 1)
+                    {
+                        if (sameAsPreviousRow)
+                        {
+                            enqueue = false;
+                        }
+                        else
+                        {
+                            TrimTrailingDuplicateFrames(rowFrames);
+                        }
+                    }
+
+                    if (enqueue)
+                    {
+                        for (int i = 0; i < rowFrames.Count; i++)
+                        {
+                            ICapturedFrame? frame = rowFrames[i];
+                            if (frame is null)
+                            {
+                                continue;
+                            }
+
+                            rowFrames[i] = null;
+                            try
+                            {
+                                await writer.WriteAsync(frame, hardCt).ConfigureAwait(false);
+                                onCaptured();
+                                report($"Captured row {currRowNum + 1}/{rowCount}...");
+                            }
+                            catch
+                            {
+                                frame.Dispose();
+                                throw;
+                            }
+                        }
+                    }
+
+                    prevRowHashes = thisRowHashes;
+
+                    if (shouldScroll && !_softStopRequested)
+                    {
+                        ScrollResult scrollResult = await TryScrollAndUpdateGridAsync(
+                            options,
+                            gridArea,
+                            scrollPoint,
+                            equalizedGrid,
+                            currRowNum,
+                            rowCount,
+                            baseScrollRowY,
+                            prevRowHashes,
+                            report,
+                            hardCt).ConfigureAwait(false);
+
+                        if (scrollResult.Scrolled)
+                        {
+                            prefetchedRowFrames = scrollResult.ProbedFrames;
+                            prefetchedColumnCount = scrollResult.ProbedColumnCount;
+                            isCurrentRowBottomVisibleRow = scrollResult.IsBottomVisibleRow;
+                        }
+                        else
+                        {
+                            reachedBottomOfList = true;
+                            rowCount = equalizedGrid.Count;
+                            increment = true;
+                        }
+                    }
+
+                    if (increment)
+                    {
+                        currRowNum++;
                     }
                 }
-
-                if (increment)
+                finally
                 {
-                    currRowNum++;
+                    DisposeFrames(rowFrames);
                 }
             }
-            finally
-            {
-                foreach (ICapturedFrame? frame in rowFrames)
-                {
-                    frame?.Dispose();
-                }
-            }
+        }
+        finally
+        {
+            DisposeFrames(prefetchedRowFrames);
         }
     }
 
@@ -665,7 +707,18 @@ public sealed class AutoScanCoordinator
         return null;
     }
 
-    private async Task<bool> TryScrollAndUpdateGridAsync(
+    private static void DisposeFrames(List<ICapturedFrame?> frames)
+    {
+        for (int i = 0; i < frames.Count; i++)
+        {
+            frames[i]?.Dispose();
+            frames[i] = null;
+        }
+
+        frames.Clear();
+    }
+
+    private async Task<ScrollResult> TryScrollAndUpdateGridAsync(
         AutoScanOptions options,
         GridRect gridArea,
         GridPoint scrollPoint,
@@ -685,13 +738,13 @@ public sealed class AutoScanCoordinator
             await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
             if (_softStopRequested)
             {
-                return false;
+                return ScrollResult.NotScrolled;
             }
 
             await ExecuteInputWithFocusRecoveryAsync(() => _captureAdapter.ScrollVertical(scrollPoint, -1), report, hardCt).ConfigureAwait(false);
             if (_softStopRequested)
             {
-                return false;
+                return ScrollResult.NotScrolled;
             }
 
             await DelayIfPositiveAsync(options.ScrollSleepWaitMs, hardCt).ConfigureAwait(false);
@@ -713,22 +766,30 @@ public sealed class AutoScanCoordinator
 
             // Probe only candidateRow at baseScrollRowY; never click upper/clipped rows above it,
             // because clicking a partially clipped top row in ZZZ auto-scrolls the inventory upward.
-            bool rowChanged = await HasRowChangedAsync(candidateRow, prevRowHashes, options, report, hardCt)
+            ScrollProbeResult probe = await ProbeRowChangedAsync(candidateRow, prevRowHashes, options, report, hardCt)
                 .ConfigureAwait(false);
             if (_softStopRequested)
             {
-                return false;
+                DisposeFrames(probe.ProbedFrames);
+                return ScrollResult.NotScrolled;
             }
 
-            if (rowChanged)
+            if (probe.HasChanged)
             {
                 equalizedGrid[currRowNum] = candidateRow.ToList();
+                bool isBottomVisibleRow;
                 if (bestRowIdx + 1 < recheckGrid.Count)
                 {
                     equalizedGrid[rowCount - 1] = recheckGrid[bestRowIdx + 1].ToList();
+                    isBottomVisibleRow = false;
+                }
+                else
+                {
+                    equalizedGrid[rowCount - 1] = [];
+                    isBottomVisibleRow = true;
                 }
 
-                return true;
+                return new ScrollResult(true, probe.ProbedFrames, probe.ProbedColumnCount, isBottomVisibleRow);
             }
         }
 
@@ -736,7 +797,11 @@ public sealed class AutoScanCoordinator
         {
             if (lastBestRowIdx >= 0 && lastBestRowIdx + 1 < lastRecheckGrid.Count)
             {
-                equalizedGrid[rowCount - 1] = lastRecheckGrid[lastBestRowIdx + 1].ToList();
+                equalizedGrid.RemoveRange(currRowNum + 1, equalizedGrid.Count - (currRowNum + 1));
+                for (int r = lastBestRowIdx + 1; r < lastRecheckGrid.Count; r++)
+                {
+                    equalizedGrid.Add(lastRecheckGrid[r].ToList());
+                }
             }
             else if (lastBestRowIdx >= lastRecheckGrid.Count - 1)
             {
@@ -749,11 +814,14 @@ public sealed class AutoScanCoordinator
             }
         }
 
-        return false;
+        return ScrollResult.NotScrolled;
     }
 
-    internal static bool IsSamePhysicalRow(IReadOnlyList<string> currentHashes, IReadOnlyList<string> previousHashes)
+    public static bool IsSamePhysicalRow(IReadOnlyList<string> currentHashes, IReadOnlyList<string> previousHashes)
     {
+        ArgumentNullException.ThrowIfNull(currentHashes);
+        ArgumentNullException.ThrowIfNull(previousHashes);
+
         if (currentHashes.Count == 0 || previousHashes.Count == 0)
         {
             return false;
@@ -786,7 +854,7 @@ public sealed class AutoScanCoordinator
                distinctMatchingHashes is { Count: >= 2 };
     }
 
-    private async Task<bool> HasRowChangedAsync(
+    private async Task<ScrollProbeResult> ProbeRowChangedAsync(
         IReadOnlyList<GridPoint> candidateRow,
         IReadOnlyList<string> prevRowHashes,
         AutoScanOptions options,
@@ -800,56 +868,92 @@ public sealed class AutoScanCoordinator
             ? new HashSet<string>(StringComparer.Ordinal)
             : null;
         int majorityThreshold = candidateRow.Count / 2;
+        var probedFrames = new List<ICapturedFrame?>(candidateRow.Count);
+        int probedColumnCount = 0;
 
-        for (int col = 0; col < candidateRow.Count; col++)
+        try
         {
-            if (_softStopRequested)
+            for (int col = 0; col < candidateRow.Count; col++)
             {
-                return false;
-            }
-
-            using ICapturedFrame? probe = await CapturePointAsync(candidateRow[col], options, report, hardCt)
-                .ConfigureAwait(false);
-            if (probe is null)
-            {
-                continue;
-            }
-
-            string? expectedHash = col < prevRowHashes.Count ? prevRowHashes[col] : null;
-            if (!string.Equals(probe.Hash, expectedHash, StringComparison.Ordinal))
-            {
-                changedCols++;
-                if (!useWideRowFlickerGuard)
+                if (_softStopRequested)
                 {
-                    return true;
+                    DisposeFrames(probedFrames);
+                    return ScrollProbeResult.Unchanged;
                 }
 
-                if (changedCols >= 2 && matchingCols == 0)
+                ICapturedFrame? probe = await CapturePointAsync(candidateRow[col], options, report, hardCt)
+                    .ConfigureAwait(false);
+                probedColumnCount = col + 1;
+
+                if (probe is null)
                 {
-                    return true;
+                    continue;
                 }
-            }
-            else
-            {
-                matchingCols++;
-                if (distinctMatchingHashes is not null)
+
+                probedFrames.Add(probe);
+
+                string? expectedHash = col < prevRowHashes.Count ? prevRowHashes[col] : null;
+                if (!string.Equals(probe.Hash, expectedHash, StringComparison.Ordinal))
                 {
-                    distinctMatchingHashes.Add(probe.Hash);
-                    if (matchingCols > majorityThreshold && distinctMatchingHashes.Count >= 2)
+                    changedCols++;
+                    if (!useWideRowFlickerGuard)
                     {
-                        return false;
+                        return new ScrollProbeResult(true, probedFrames, probedColumnCount);
+                    }
+
+                    if (changedCols >= 2 && matchingCols == 0)
+                    {
+                        return new ScrollProbeResult(true, probedFrames, probedColumnCount);
+                    }
+                }
+                else
+                {
+                    matchingCols++;
+                    if (distinctMatchingHashes is not null)
+                    {
+                        distinctMatchingHashes.Add(probe.Hash);
+                        if (matchingCols > majorityThreshold && distinctMatchingHashes.Count >= 2)
+                        {
+                            DisposeFrames(probedFrames);
+                            return ScrollProbeResult.Unchanged;
+                        }
                     }
                 }
             }
-        }
 
-        if (!useWideRowFlickerGuard)
+            bool hasChanged = useWideRowFlickerGuard &&
+                              changedCols > 0 &&
+                              !(matchingCols > majorityThreshold && distinctMatchingHashes is { Count: >= 2 });
+            if (hasChanged)
+            {
+                return new ScrollProbeResult(true, probedFrames, probedColumnCount);
+            }
+
+            DisposeFrames(probedFrames);
+            return ScrollProbeResult.Unchanged;
+        }
+        catch
         {
-            return false;
+            DisposeFrames(probedFrames);
+            throw;
         }
+    }
 
-        return changedCols > 0 &&
-               !(matchingCols > majorityThreshold && distinctMatchingHashes is { Count: >= 2 });
+    private readonly record struct ScrollProbeResult(
+        bool HasChanged,
+        List<ICapturedFrame?> ProbedFrames,
+        int ProbedColumnCount)
+    {
+        public static ScrollProbeResult Unchanged => new(false, [], 0);
+    }
+
+    private readonly record struct ScrollResult(
+        bool Scrolled,
+        List<ICapturedFrame?> ProbedFrames,
+        int ProbedColumnCount,
+        bool IsBottomVisibleRow)
+    {
+        public static ScrollResult NotScrolled => new(false, [], 0, false);
     }
 
     private async Task ExecuteInputWithFocusRecoveryAsync(

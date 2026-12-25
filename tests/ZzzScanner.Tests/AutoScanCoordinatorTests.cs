@@ -722,6 +722,208 @@ public sealed class AutoScanCoordinatorTests
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 
+    [Fact]
+    public async Task RunAsync_WideGridAcrossScrolls_ClicksEachDiscStrictlyOnceInOrderWithNoCol1ToCol0BounceBack()
+    {
+        static Dictionary<GridPoint, string> MakeWideGrid(int startRow)
+        {
+            var map = new Dictionary<GridPoint, string>();
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    map[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{startRow + r}C{c}";
+                }
+            }
+
+            return map;
+        }
+
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                MakeWideGrid(0),
+                MakeWideGrid(1),
+                MakeWideGrid(2),
+            ]);
+
+        var clickLog = new List<(int ScrollCount, GridPoint Point)>();
+        adapter.OnBeforeClick = pt => clickLog.Add((adapter.ScrollNotchesHistory.Count, pt));
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        // 6 unique rows * 9 columns = 54 discs.
+        Assert.Equal(54, result.CapturedCount);
+        Assert.Equal(54, result.Discs.Count);
+
+        GridPoint[] expectedRow0 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 100)).ToArray();
+        GridPoint[] expectedRow1 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 200)).ToArray();
+        GridPoint[] expectedRow2 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 300)).ToArray();
+        GridPoint[] expectedRow3 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 400)).ToArray();
+
+        // Scroll 0 scans rows 0, 1, 2 strictly in order.
+        GridPoint[] scroll0Clicks = clickLog.Where(e => e.ScrollCount == 0).Select(e => e.Point).ToArray();
+        Assert.Equal(expectedRow0.Concat(expectedRow1).Concat(expectedRow2), scroll0Clicks);
+
+        // Scroll 1 scans scrolled row 3 at Y=300 strictly col 0 -> col 8 (no bounce back from col 1 to col 0).
+        GridPoint[] scroll1Clicks = clickLog.Where(e => e.ScrollCount == 1).Select(e => e.Point).ToArray();
+        Assert.Equal(expectedRow2, scroll1Clicks);
+
+        // Scroll 2 scans scrolled row 4 at Y=300 strictly col 0 -> col 8 (no bounce back from col 1 to col 0).
+        GridPoint[] scroll2Clicks = clickLog.Where(e => e.ScrollCount == 2).Select(e => e.Point).ToArray();
+        Assert.Equal(expectedRow2, scroll2Clicks);
+
+        // Final bottom row at Y=400 is clicked strictly col 0 -> col 8 once after scroll hits bottom.
+        GridPoint[] lastRowClicks = clickLog.Where(e => e.Point.Y == 400).Select(e => e.Point).ToArray();
+        Assert.Equal(expectedRow3, lastRowClicks);
+
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_FullLastRowAtBottom_TerminatesCleanlyWithoutRescanningOrSkipping()
+    {
+        static Dictionary<GridPoint, string> MakeWideGrid(int startRow)
+        {
+            var map = new Dictionary<GridPoint, string>();
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    map[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{startRow + r}C{c}";
+                }
+            }
+
+            return map;
+        }
+
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                MakeWideGrid(0),
+                MakeWideGrid(1),
+            ]);
+
+        var lastRowClicks = new List<GridPoint>();
+        adapter.OnBeforeClick = pt =>
+        {
+            if (pt.Y == 400)
+            {
+                lastRowClicks.Add(pt);
+            }
+        };
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(45, result.CapturedCount);
+        Assert.Equal(45, result.Discs.Count);
+
+        HashSet<string> actualNames = result.Discs.Select(d => d.SetAndSlot?.PlainText ?? string.Empty).ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(45, actualNames.Count);
+        for (int r = 0; r < 5; r++)
+        {
+            for (int c = 0; c < 9; c++)
+            {
+                Assert.Contains($"TestSet_R{r}C{c} [1]", actualNames);
+            }
+        }
+
+        GridPoint[] expectedLastRow = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 400)).ToArray();
+        Assert.Equal(expectedLastRow, lastRowClicks);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_PartialLastRowAtBottom_TrimsTrailingEmptySlotsAndTerminatesCleanly()
+    {
+        static Dictionary<GridPoint, string> MakeWideGrid(int startRow, int lastRowDiscCount)
+        {
+            var map = new Dictionary<GridPoint, string>();
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    string hash = r == 3 && lastRowDiscCount < 9
+                        ? $"R{startRow + r}C{Math.Min(c, lastRowDiscCount - 1)}"
+                        : $"R{startRow + r}C{c}";
+                    map[new GridPoint(100 + (c * 50), 100 + (r * 100))] = hash;
+                }
+            }
+
+            return map;
+        }
+
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                MakeWideGrid(0, lastRowDiscCount: 9),
+                MakeWideGrid(1, lastRowDiscCount: 2),
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        // 4 full rows (36) + 2 discs on partial last row = 38 discs.
+        Assert.Equal(38, result.CapturedCount);
+        Assert.Equal(38, result.Discs.Count);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_PartialLastRowLandingOnScrollAnchor_TrimsEmptySlotsAndStopsWithoutExtraScroll()
+    {
+        // Initial 4-row x 9-col grid (baseScrollRowY = 300).
+        var initialGrid = new Dictionary<GridPoint, string>();
+        for (int r = 0; r < 4; r++)
+        {
+            for (int c = 0; c < 9; c++)
+            {
+                initialGrid[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{r}C{c}";
+            }
+        }
+
+        // After 1 scroll down, only 3 rows are visible and the bottom-most row (Y=300, bestRowIdx == last)
+        // is a partial row with 1 disc (R4C0) followed by 8 empty slots that repeat R4C0's hash.
+        var scrolledGrid = new Dictionary<GridPoint, string>();
+        for (int r = 0; r < 3; r++)
+        {
+            for (int c = 0; c < 9; c++)
+            {
+                string hash = r == 2 ? "R4C0" : $"R{r + 2}C{c}";
+                scrolledGrid[new GridPoint(100 + (c * 50), 100 + (r * 100))] = hash;
+            }
+        }
+
+        var adapter = new FakeAutoScanAdapter(rowsPerScroll: [initialGrid, scrolledGrid]);
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        // 3 full rows (27) + 1 disc on the partial bottom row = 28 discs.
+        Assert.Equal(28, result.CapturedCount);
+        Assert.Equal(28, result.Discs.Count);
+        // Must stop immediately after trimming the partial bottom row without attempting extra scroll notches.
+        Assert.Single(adapter.ScrollNotchesHistory);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;
