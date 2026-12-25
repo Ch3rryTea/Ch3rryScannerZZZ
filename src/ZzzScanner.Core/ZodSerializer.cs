@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -149,11 +150,11 @@ public static class ZodSerializer
             {
                 if (TryParseDisc(discEl, catalog, index, out Disc? disc, out string? error))
                 {
-                    discs.Add(disc!);
+                    discs.Add(disc);
                 }
                 else
                 {
-                    warnings.Add(error!);
+                    warnings.Add(error);
                 }
 
                 index++;
@@ -202,8 +203,8 @@ public static class ZodSerializer
         JsonElement discEl,
         DiscCatalog catalog,
         int index,
-        out Disc? disc,
-        out string? error)
+        [NotNullWhen(true)] out Disc? disc,
+        [NotNullWhen(false)] out string? error)
     {
         disc = null;
         error = null;
