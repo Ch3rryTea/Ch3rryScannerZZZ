@@ -81,20 +81,21 @@ public sealed class DiscGridDetectorTests
     }
 
     [Fact]
-    public void PixelColorRules_ToleranceChecks_AcceptSlightDriftAndRejectUnrelatedColors()
+    public void PixelColorRules_StrictNeutralChecksAndRarityTolerance_BehaveAsExpected()
     {
-        Assert.True(PixelColorRules.IsPerfectBlack([4, 6, 8, 255]));
+        Assert.True(PixelColorRules.IsPerfectBlack([0, 0, 0, 255]));
         Assert.False(PixelColorRules.IsPerfectBlack([0, 0, 0, 0]));
-        Assert.False(PixelColorRules.IsPerfectBlack([20, 20, 20, 255]));
+        Assert.False(PixelColorRules.IsPerfectBlack([4, 6, 8, 255]));
 
-        Assert.True(PixelColorRules.IsPerfectWhite([248, 250, 252, 255]));
-        Assert.False(PixelColorRules.IsPerfectWhite([230, 230, 230, 255]));
+        Assert.True(PixelColorRules.IsPerfectWhite([255, 255, 255, 255]));
+        Assert.False(PixelColorRules.IsPerfectWhite([248, 250, 252, 255]));
 
-        Assert.True(PixelColorRules.IsVeryWhite([232, 236, 240, 255]));
-        Assert.False(PixelColorRules.IsVeryWhite([200, 240, 255, 255]));
+        Assert.True(PixelColorRules.IsVeryWhite([231, 231, 231, 255]));
+        Assert.False(PixelColorRules.IsVeryWhite([230, 230, 230, 255]));
+        Assert.False(PixelColorRules.IsVeryWhite([232, 236, 240, 255]));
 
-        Assert.True(PixelColorRules.IsAnyGray([120, 124, 126, 255]));
-        Assert.False(PixelColorRules.IsAnyGray([100, 120, 140, 255]));
+        Assert.True(PixelColorRules.IsAnyGray([120, 120, 120, 255]));
+        Assert.False(PixelColorRules.IsAnyGray([120, 124, 126, 255]));
 
         Assert.True(PixelColorRules.IsRarityLabelS([8, 176, 248, 255]));
         Assert.False(PixelColorRules.IsRarityLabelS([40, 181, 255, 255]));
