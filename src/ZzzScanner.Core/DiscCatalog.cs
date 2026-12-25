@@ -249,6 +249,7 @@ public sealed class DiscCatalog
         }
 
         var results = new List<NormalizedCandidate<DiscSetAndSlot>>();
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
         foreach (JsonElement setEl in setsEl.EnumerateArray())
         {
             if (setEl.ValueKind != JsonValueKind.Object ||
@@ -268,6 +269,11 @@ public sealed class DiscCatalog
 
                 string key = prop.Value.GetString()
                     ?? throw new InvalidDataException($"Set '{displayName}' has a null key.");
+
+                if (!seenKeys.Add(key))
+                {
+                    throw new InvalidDataException($"Duplicate disc set key '{key}' in ArtifactInfo JSON.");
+                }
 
                 for (int slot = 1; slot <= 6; slot++)
                 {

@@ -1368,12 +1368,22 @@ public sealed class MainForm : Form
 
         string timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd HH-mm-ssff", CultureInfo.InvariantCulture);
         string outputPath = Path.Combine(_resultsDirectory, $"export{timestamp}.ZOD.json");
+        string tempPath = outputPath + ".tmp";
 
         try
         {
             Directory.CreateDirectory(_resultsDirectory);
-            File.WriteAllText(outputPath, exported.Json);
-            _logger.Info($"Exported {exported.ExportedCount} disc(s) to '{outputPath}'.");
+            File.WriteAllText(tempPath, exported.Json);
+            File.Move(tempPath, outputPath, overwrite: true);
+
+            string logSkipped = exported.SkippedCount > 0
+                ? $" ({exported.SkippedCount} skipped)"
+                : string.Empty;
+            _logger.Info($"Exported {exported.ExportedCount} disc(s){logSkipped} to '{outputPath}'.");
+
+            string skippedNote = exported.SkippedCount > 0
+                ? $"{Environment.NewLine}Discs skipped (filtered or invalid): {exported.SkippedCount}"
+                : string.Empty;
 
             string failedNote = _lastFailedScanCount > 0
                 ? $"{Environment.NewLine}Failed OCR scans (saved in DebugImages): {_lastFailedScanCount}"
@@ -1382,7 +1392,7 @@ public sealed class MainForm : Form
             MessageBox.Show(
                 this,
                 $"Export complete!{Environment.NewLine}{Environment.NewLine}" +
-                $"Discs exported: {exported.ExportedCount}{failedNote}",
+                $"Discs exported: {exported.ExportedCount}{skippedNote}{failedNote}",
                 "Ch3rryScanner — Export Summary",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Information);
@@ -1396,17 +1406,38 @@ public sealed class MainForm : Form
         }
         catch (IOException ex)
         {
+            TryDeleteTempFile(tempPath);
             _logger.Error($"Export failed: {ex.Message}");
             MessageBox.Show(this, $"Failed to write export file: {ex.Message}", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         catch (UnauthorizedAccessException ex)
         {
+            TryDeleteTempFile(tempPath);
             _logger.Error($"Export access denied: {ex.Message}");
             MessageBox.Show(this, $"Access denied writing export file: {ex.Message}", "Export Error", MessageBoxButtons.OK, MessageBoxIcon.Error);
         }
         catch (Win32Exception ex)
         {
             _logger.Warn($"Export succeeded, but Explorer could not be opened: {ex.Message}");
+        }
+    }
+
+    private static void TryDeleteTempFile(string tempPath)
+    {
+        try
+        {
+            if (File.Exists(tempPath))
+            {
+                File.Delete(tempPath);
+            }
+        }
+        catch (IOException)
+        {
+            // Best-effort cleanup of partial temp export file.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Best-effort cleanup of partial temp export file.
         }
     }
 
@@ -1617,25 +1648,6 @@ public sealed class MainForm : Form
             _logTextBox.Text = currentText[cutIndex..];
             _logTextBox.SelectionStart = _logTextBox.TextLength;
             _logTextBox.ScrollToCaret();
-        }
-    }
-
-    private static void TryDeleteTempFile(string tempPath)
-    {
-        try
-        {
-            if (File.Exists(tempPath))
-            {
-                File.Delete(tempPath);
-            }
-        }
-        catch (IOException)
-        {
-            // Best-effort cleanup of failed temp write.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Best-effort cleanup of failed temp write.
         }
     }
 }

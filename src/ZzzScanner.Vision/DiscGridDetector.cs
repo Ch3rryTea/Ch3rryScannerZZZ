@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Runtime.InteropServices;
@@ -21,17 +22,18 @@ public static class DiscGridDetector
             return [];
         }
 
-        byte[] pixels;
+        byte[]? pixels = null;
         int stride;
         var rect = new Rectangle(0, 0, width, height);
         BitmapData data = gridAreaImage.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
         try
         {
             stride = Math.Abs(data.Stride);
-            pixels = new byte[stride * height];
+            int byteCount = stride * height;
+            pixels = ArrayPool<byte>.Shared.Rent(byteCount);
             if (data.Stride >= 0)
             {
-                Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+                Marshal.Copy(data.Scan0, pixels, 0, byteCount);
             }
             else
             {
@@ -42,63 +44,79 @@ public static class DiscGridDetector
                 }
             }
         }
+        catch
+        {
+            if (pixels is not null)
+            {
+                ArrayPool<byte>.Shared.Return(pixels);
+            }
+
+            throw;
+        }
         finally
         {
             gridAreaImage.UnlockBits(data);
         }
 
-        int minSegmentWidth = width / 24;
-        double mergeYThreshold = width * 0.07;
         var segments = new List<HorizontalSegment>();
-
-        for (int y = 0; y < height; y++)
+        try
         {
-            int rowOffset = y * stride;
-            int currStreak = 0;
-            int currMargin = 0;
+            int minSegmentWidth = width / 24;
+            double mergeYThreshold = width * 0.07;
 
-            for (int x = 0; x <= width; x++)
+            for (int y = 0; y < height; y++)
             {
-                bool isMatch = false;
-                if (x < width)
-                {
-                    ReadOnlySpan<byte> px = pixels.AsSpan(rowOffset + (x * 4), 4);
-                    isMatch = PixelColorRules.IsAnyRarityLabel(px);
-                }
+                int rowOffset = y * stride;
+                int currStreak = 0;
+                int currMargin = 0;
 
-                if (isMatch)
+                for (int x = 0; x <= width; x++)
                 {
-                    currStreak++;
+                    bool isMatch = false;
+                    if (x < width)
+                    {
+                        ReadOnlySpan<byte> px = pixels.AsSpan(rowOffset + (x * 4), 4);
+                        isMatch = PixelColorRules.IsAnyRarityLabel(px);
+                    }
+
+                    if (isMatch)
+                    {
+                        currStreak++;
+                        currMargin = 0;
+                        continue;
+                    }
+
+                    if (x < width && currStreak > 0 && currMargin < GapMargin)
+                    {
+                        currMargin++;
+                        continue;
+                    }
+
+                    if (currStreak >= MinStreakLength)
+                    {
+                        int rawEndX = x - 1 - currMargin;
+                        int rawStartX = Math.Max(0, rawEndX - currStreak + 1);
+                        TryRecordExpandedSegment(
+                            pixels,
+                            stride,
+                            width,
+                            height,
+                            y,
+                            rawStartX,
+                            rawEndX,
+                            minSegmentWidth,
+                            mergeYThreshold,
+                            segments);
+                    }
+
+                    currStreak = 0;
                     currMargin = 0;
-                    continue;
                 }
-
-                if (x < width && currStreak > 0 && currMargin < GapMargin)
-                {
-                    currMargin++;
-                    continue;
-                }
-
-                if (currStreak >= MinStreakLength)
-                {
-                    int rawEndX = x - 1 - currMargin;
-                    int rawStartX = Math.Max(0, rawEndX - currStreak + 1);
-                    TryRecordExpandedSegment(
-                        pixels,
-                        stride,
-                        width,
-                        height,
-                        y,
-                        rawStartX,
-                        rawEndX,
-                        minSegmentWidth,
-                        mergeYThreshold,
-                        segments);
-                }
-
-                currStreak = 0;
-                currMargin = 0;
             }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(pixels);
         }
 
         var points = new List<Point>(segments.Count);

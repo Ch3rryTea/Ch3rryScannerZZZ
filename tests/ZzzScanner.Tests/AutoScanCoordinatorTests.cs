@@ -499,6 +499,101 @@ public sealed class AutoScanCoordinatorTests
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 
+    [Fact]
+    public async Task RunAsync_ScrollChangesOnlyThirdColumn_DetectsChangeAndScansAllDiscs()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "R0C0",
+                    [new GridPoint(200, 100)] = "R0C1",
+                    [new GridPoint(300, 100)] = "R0C2",
+                    [new GridPoint(100, 200)] = "SAME_LV0",
+                    [new GridPoint(200, 200)] = "SAME_LV0",
+                    [new GridPoint(300, 200)] = "R1C2",
+                    [new GridPoint(100, 300)] = "SAME_LV0",
+                    [new GridPoint(200, 300)] = "SAME_LV0",
+                    [new GridPoint(300, 300)] = "R2C2",
+                },
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "SAME_LV0",
+                    [new GridPoint(200, 100)] = "SAME_LV0",
+                    [new GridPoint(300, 100)] = "R1C2",
+                    [new GridPoint(100, 200)] = "SAME_LV0",
+                    [new GridPoint(200, 200)] = "SAME_LV0",
+                    [new GridPoint(300, 200)] = "R2C2",
+                    [new GridPoint(100, 300)] = "R3C0",
+                    [new GridPoint(200, 300)] = "R3C1",
+                    [new GridPoint(300, 300)] = "R3C2",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(12, result.CapturedCount);
+        Assert.Equal(12, result.Discs.Count);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_ScrollJumpsTwoRows_DetectsAndScansIntermediateRowWithoutSkipping()
+    {
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D1",
+                    [new GridPoint(200, 100)] = "D2",
+                    [new GridPoint(100, 200)] = "D3",
+                    [new GridPoint(200, 200)] = "D4",
+                    [new GridPoint(100, 300)] = "D5",
+                    [new GridPoint(200, 300)] = "D6",
+                    [new GridPoint(100, 400)] = "D7",
+                    [new GridPoint(200, 400)] = "D8",
+                },
+                new Dictionary<GridPoint, string>
+                {
+                    [new GridPoint(100, 100)] = "D5",
+                    [new GridPoint(200, 100)] = "D6",
+                    [new GridPoint(100, 200)] = "D7",
+                    [new GridPoint(200, 200)] = "D8",
+                    [new GridPoint(100, 300)] = "D9",
+                    [new GridPoint(200, 300)] = "D10",
+                    [new GridPoint(100, 400)] = "D11",
+                    [new GridPoint(200, 400)] = "D12",
+                },
+            ]);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(12, result.CapturedCount);
+        Assert.Equal(12, result.Discs.Count);
+
+        HashSet<string> capturedSets = result.Discs
+            .Select(d => d.SetAndSlot!.Value.PlainText)
+            .ToHashSet(StringComparer.Ordinal);
+        for (int i = 1; i <= 12; i++)
+        {
+            Assert.Contains($"TestSet_D{i} [1]", capturedSets);
+        }
+
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;

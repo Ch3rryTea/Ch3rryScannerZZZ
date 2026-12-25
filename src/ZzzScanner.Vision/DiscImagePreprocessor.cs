@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -112,66 +113,74 @@ public static class DiscImagePreprocessor
         try
         {
             int stride = Math.Abs(imgData.Stride);
-            byte[] imgBytes = new byte[stride * height];
-            if (imgData.Stride >= 0)
+            int byteCount = stride * height;
+            byte[] imgBytes = ArrayPool<byte>.Shared.Rent(byteCount);
+            try
             {
-                Marshal.Copy(imgData.Scan0, imgBytes, 0, imgBytes.Length);
-            }
-            else
-            {
-                for (int y = 0; y < height; y++)
+                if (imgData.Stride >= 0)
                 {
-                    IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
-                    Marshal.Copy(rowPtr, imgBytes, y * stride, stride);
+                    Marshal.Copy(imgData.Scan0, imgBytes, 0, byteCount);
                 }
-            }
-
-            for (int y = 0; y < height; y++)
-            {
-                int rowOffset = y * stride;
-                for (int x = 0; x < width; x++)
+                else
                 {
-                    int idx = rowOffset + (x * pixelSize);
-                    ReadOnlySpan<byte> pixel = imgBytes.AsSpan(idx, pixelSize);
-
-                    bool keepAsInk = EvaluateSlopedThreshold(
-                        x,
-                        y,
-                        width,
-                        pixel,
-                        ref fullBlackRow,
-                        ref hasSeenWhite,
-                        ref hasSeenAllBlackAfterWhite);
-
-                    if (keepAsInk)
+                    for (int y = 0; y < height; y++)
                     {
-                        rowInkCounts[y]++;
-                        imgBytes[idx] = 0;
-                        imgBytes[idx + 1] = 0;
-                        imgBytes[idx + 2] = 0;
-                        imgBytes[idx + 3] = 255;
-                    }
-                    else
-                    {
-                        imgBytes[idx] = 255;
-                        imgBytes[idx + 1] = 255;
-                        imgBytes[idx + 2] = 255;
-                        imgBytes[idx + 3] = 255;
+                        IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
+                        Marshal.Copy(rowPtr, imgBytes, y * stride, stride);
                     }
                 }
-            }
 
-            if (imgData.Stride >= 0)
-            {
-                Marshal.Copy(imgBytes, 0, imgData.Scan0, imgBytes.Length);
-            }
-            else
-            {
                 for (int y = 0; y < height; y++)
                 {
-                    IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
-                    Marshal.Copy(imgBytes, y * stride, rowPtr, stride);
+                    int rowOffset = y * stride;
+                    for (int x = 0; x < width; x++)
+                    {
+                        int idx = rowOffset + (x * pixelSize);
+                        ReadOnlySpan<byte> pixel = imgBytes.AsSpan(idx, pixelSize);
+
+                        bool keepAsInk = EvaluateSlopedThreshold(
+                            x,
+                            y,
+                            width,
+                            pixel,
+                            ref fullBlackRow,
+                            ref hasSeenWhite,
+                            ref hasSeenAllBlackAfterWhite);
+
+                        if (keepAsInk)
+                        {
+                            rowInkCounts[y]++;
+                            imgBytes[idx] = 0;
+                            imgBytes[idx + 1] = 0;
+                            imgBytes[idx + 2] = 0;
+                            imgBytes[idx + 3] = 255;
+                        }
+                        else
+                        {
+                            imgBytes[idx] = 255;
+                            imgBytes[idx + 1] = 255;
+                            imgBytes[idx + 2] = 255;
+                            imgBytes[idx + 3] = 255;
+                        }
+                    }
                 }
+
+                if (imgData.Stride >= 0)
+                {
+                    Marshal.Copy(imgBytes, 0, imgData.Scan0, byteCount);
+                }
+                else
+                {
+                    for (int y = 0; y < height; y++)
+                    {
+                        IntPtr rowPtr = IntPtr.Add(imgData.Scan0, y * imgData.Stride);
+                        Marshal.Copy(imgBytes, y * stride, rowPtr, stride);
+                    }
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(imgBytes);
             }
         }
         finally

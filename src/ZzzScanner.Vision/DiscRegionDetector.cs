@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Globalization;
@@ -74,9 +75,8 @@ public static class DiscRegionDetector
 
         int panelWidth = panelImage.Width;
         int panelHeight = panelImage.Height;
-        const int pixelSize = 4;
 
-        byte[] imgBytes;
+        byte[]? imgBytes = null;
         int stride;
         BitmapData imgData = panelImage.LockBits(
             new Rectangle(0, 0, panelWidth, panelHeight),
@@ -85,10 +85,11 @@ public static class DiscRegionDetector
         try
         {
             stride = Math.Abs(imgData.Stride);
-            imgBytes = new byte[stride * panelHeight];
+            int byteCount = stride * panelHeight;
+            imgBytes = ArrayPool<byte>.Shared.Rent(byteCount);
             if (imgData.Stride >= 0)
             {
-                Marshal.Copy(imgData.Scan0, imgBytes, 0, imgBytes.Length);
+                Marshal.Copy(imgData.Scan0, imgBytes, 0, byteCount);
             }
             else
             {
@@ -99,11 +100,38 @@ public static class DiscRegionDetector
                 }
             }
         }
+        catch
+        {
+            if (imgBytes is not null)
+            {
+                ArrayPool<byte>.Shared.Return(imgBytes);
+            }
+
+            throw;
+        }
         finally
         {
             panelImage.UnlockBits(imgData);
         }
 
+        try
+        {
+            return FindDiscAreaFromPixels(imgBytes, stride, panelWidth, panelHeight, searchArea);
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(imgBytes);
+        }
+    }
+
+    private static Rectangle FindDiscAreaFromPixels(
+        byte[] imgBytes,
+        int stride,
+        int panelWidth,
+        int panelHeight,
+        Rectangle searchArea)
+    {
+        const int pixelSize = 4;
         int[] cols = new int[panelWidth];
         int topEntirelyGrayRow = 0;
 
