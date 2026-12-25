@@ -1,14 +1,13 @@
 # Golden-File Parity Fixtures
 
-Place small, anonymized, deterministic parity fixtures captured from the legacy app here:
+Deterministic, anonymized parity fixtures used by `ZzzScanner.Tests`:
 
-1. `ArtifactInfo.json` — Current ZZZ disc catalog metadata copied from `LegacyCode/`.
-2. `legacy_zod_sample.json` — Real ZOD export JSON produced by the legacy app for the captured discs.
-3. `ocr_samples.json` — Raw OCR text inputs (including noisy/misread strings) paired with expected `FindClosestMatch` and `DiscValidator` outcomes.
-4. `screenshots/` (for Slice 2) — 6–8 anonymized 1080p ZZZ inventory screenshots covering:
-   - S-rank max-level disc, A-rank disc, and B-rank disc
-   - Partitions/slots 1–6, locked vs. unlocked, equipped vs. unequipped
-   - 1–2 discs with set names prone to OCR misreads
-   - 1 negative screenshot (wrong screen / occluded card)
+1. `ArtifactInfo.json` — ZZZ Drive Disc catalog metadata used by unit and parity tests.
+2. `legacy_zod_sample.json` — Real 73-disc ZOD export JSON used for round-trip serialization parity tests.
+3. `screenshots/` — 4 cropped Drive Disc card PNGs used by `DiscOcrParityTests`:
+   - `bloodwing_nocturne_s15_slot1.png` (S-rank Lv. 15/15, Slot 1 — matches `legacy_zod_sample.json` entry 0)
+   - `wuthering_salon_s00_slot1.png` (S-rank Lv. 00/15, Slot 1 — matches `legacy_zod_sample.json` last entry)
+   - `chaotic_metal_s06_slot3.png` (S-rank Lv. 06/15, Slot 3)
+   - `negative_discard_bar.png` (negative crop — verifies clean failure without producing a valid disc)
 
 Do not include UIDs or personal account details in screenshots or JSON fixtures.
