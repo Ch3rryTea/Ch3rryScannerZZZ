@@ -1,0 +1,1756 @@
+{
+  "discs": [
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 3
+        },
+        {
+          "key": "atk",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "MonumentOfTheStar",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "def_",
+          "upgrades": 2
+        },
+        {
+          "key": "pen",
+          "upgrades": 2
+        },
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        }
+      ]
+    },
+    {
+      "setKey": "TheSkyAblaze",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "BunnyInWonderland",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 2
+        },
+        {
+          "key": "pen",
+          "upgrades": 2
+        },
+        {
+          "key": "hp",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 4
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "YunkuiTales",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "hp",
+          "upgrades": 2
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        },
+        {
+          "key": "def_",
+          "upgrades": 3
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk_",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "atk",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "PolarMetal",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 4
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "atk_",
+      "substats": [
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "physical_dmg_",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def_",
+      "substats": [
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "ChaoticMetal",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 4
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "MonumentOfTheStar",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 2
+        },
+        {
+          "key": "def",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "TheSkyAblaze",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 3
+        },
+        {
+          "key": "def",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BunnyInWonderland",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "def",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "crit_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 3
+        },
+        {
+          "key": "atk",
+          "upgrades": 2
+        },
+        {
+          "key": "pen",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "PhaethonsMelody",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "anomProf",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "pen",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_",
+          "upgrades": 2
+        },
+        {
+          "key": "atk",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "ShockstarDisco",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 2
+        },
+        {
+          "key": "atk_",
+          "upgrades": 3
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "4",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "YunkuiTales",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "4",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "MonumentOfTheStar",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "crit_",
+      "substats": [
+        {
+          "key": "def_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "TheSkyAblaze",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "atk_",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "MoonlightLullaby",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "def",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        },
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "pen",
+          "upgrades": 3
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "pen_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "PhaethonsMelody",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "ether_dmg_",
+      "substats": [
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 4
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "ShockstarDisco",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "crit_dmg_",
+      "substats": [
+        {
+          "key": "pen",
+          "upgrades": 4
+        },
+        {
+          "key": "atk_",
+          "upgrades": 3
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "YunkuiTales",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "enerRegen_",
+      "substats": [
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "4",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "anomProf",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "pen",
+          "upgrades": 2
+        },
+        {
+          "key": "atk",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "MonumentOfTheStar",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "fire_dmg_",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 4
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "TheSkyAblaze",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk_",
+      "substats": [
+        {
+          "key": "def_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 3
+        },
+        {
+          "key": "atk",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "MoonlightLullaby",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "pen",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 2
+        },
+        {
+          "key": "def",
+          "upgrades": 2
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "fire_dmg_",
+      "substats": [
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 3
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "2",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "def",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "impact_",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 4
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "atk_",
+      "substats": [
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WutheringSalon",
+      "slotKey": "2",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "def",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "1",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "FreedomBlues",
+      "slotKey": "4",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "crit_",
+      "substats": [
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "4",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "crit_dmg_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 4
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "MonumentOfTheStar",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def_",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 3
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BunnyInWonderland",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "anomProf",
+          "upgrades": 2
+        },
+        {
+          "key": "hp_",
+          "upgrades": 2
+        },
+        {
+          "key": "pen",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "MoonlightLullaby",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 4
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 2
+        },
+        {
+          "key": "hp",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "enerRegen_",
+      "substats": [
+        {
+          "key": "pen",
+          "upgrades": 4
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "3",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 4
+        },
+        {
+          "key": "pen",
+          "upgrades": 2
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "ChaoticMetal",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "crit_",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "def",
+          "upgrades": 2
+        },
+        {
+          "key": "atk_",
+          "upgrades": 3
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "atk_",
+      "substats": [
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "DawnsBloom",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "HormonePunk",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "ether_dmg_",
+      "substats": [
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "impact_",
+      "substats": [
+        {
+          "key": "def",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "hp",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "TheSkyAblaze",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "pen",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_",
+          "upgrades": 3
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BunnyInWonderland",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 2
+        },
+        {
+          "key": "hp",
+          "upgrades": 3
+        },
+        {
+          "key": "atk_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "MoonlightLullaby",
+      "slotKey": "6",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "enerRegen_",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 4
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "YunkuiTales",
+      "slotKey": "1",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "hp_",
+          "upgrades": 3
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 2
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "4",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "crit_",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 2
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 3
+        },
+        {
+          "key": "hp",
+          "upgrades": 2
+        }
+      ]
+    },
+    {
+      "setKey": "ChaoticMetal",
+      "slotKey": "5",
+      "level": 15,
+      "rarity": "S",
+      "mainStatKey": "pen_",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 5
+        },
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "BloodwingNocturne",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "anomMas_",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "KingOfTheSummit",
+      "slotKey": "3",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "def",
+      "substats": [
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WoodpeckerElectro",
+      "slotKey": "5",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "ice_dmg_",
+      "substats": [
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "2",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "atk",
+      "substats": [
+        {
+          "key": "atk_",
+          "upgrades": 1
+        },
+        {
+          "key": "hp_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "SwingJazz",
+      "slotKey": "6",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp_",
+      "substats": [
+        {
+          "key": "crit_",
+          "upgrades": 1
+        },
+        {
+          "key": "crit_dmg_",
+          "upgrades": 1
+        },
+        {
+          "key": "pen",
+          "upgrades": 1
+        },
+        {
+          "key": "atk",
+          "upgrades": 1
+        }
+      ]
+    },
+    {
+      "setKey": "WutheringSalon",
+      "slotKey": "1",
+      "level": 0,
+      "rarity": "S",
+      "mainStatKey": "hp",
+      "substats": [
+        {
+          "key": "anomProf",
+          "upgrades": 1
+        },
+        {
+          "key": "def_",
+          "upgrades": 1
+        },
+        {
+          "key": "def",
+          "upgrades": 1
+        },
+        {
+          "key": "atk_",
+          "upgrades": 1
+        }
+      ]
+    }
+  ],
+  "format": "ZOD",
+  "version": 1,
+  "source": "AdeptiScanner"
+}

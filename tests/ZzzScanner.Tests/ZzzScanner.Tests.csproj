@@ -22,4 +22,8 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\ZzzScanner.Core\ZzzScanner.Core.csproj" />
   </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\Fixtures\Golden\*.json" CopyToOutputDirectory="PreserveNewest" LinkBase="Fixtures\Golden" />
+  </ItemGroup>
 </Project>
