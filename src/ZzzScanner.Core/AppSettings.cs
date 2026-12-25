@@ -11,7 +11,12 @@ public sealed record AppSettings(
     int ClickSleepWaitMs = 200,
     int ScrollSleepWaitMs = 500,
     int ScrollTestWaitMs = 100,
-    int RecheckWaitMs = 300)
+    int RecheckWaitMs = 300,
+    bool? CheckDataUpdates = null,
+    bool? CheckVersionUpdates = null,
+    string IgnoredDataVersion = "",
+    string IgnoredProgramVersion = "",
+    string LastUpdateCheckDate = "")
 {
     public AppSettings Normalized()
     {
@@ -35,6 +40,9 @@ public sealed record AppSettings(
             ScrollSleepWaitMs = Math.Clamp(ScrollSleepWaitMs, 50, 10000),
             ScrollTestWaitMs = Math.Clamp(ScrollTestWaitMs, 20, 5000),
             RecheckWaitMs = Math.Clamp(RecheckWaitMs, 50, 5000),
+            IgnoredDataVersion = IgnoredDataVersion ?? string.Empty,
+            IgnoredProgramVersion = IgnoredProgramVersion ?? string.Empty,
+            LastUpdateCheckDate = LastUpdateCheckDate ?? string.Empty,
         };
     }
 
