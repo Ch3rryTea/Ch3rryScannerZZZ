@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <RootNamespace>ZzzScanner.App</RootNamespace>
+    <AssemblyName>Ch3rryScanner</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ZzzScanner.Core\ZzzScanner.Core.csproj" />
+    <ProjectReference Include="..\ZzzScanner.Vision\ZzzScanner.Vision.csproj" />
+    <ProjectReference Include="..\ZzzScanner.Platform.Windows\ZzzScanner.Platform.Windows.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\assets\ArtifactInfo.json" CopyToOutputDirectory="PreserveNewest" LinkBase="assets" />
+    <Content Include="..\..\assets\tessdata\*.traineddata" CopyToOutputDirectory="PreserveNewest" LinkBase="assets\tessdata" />
+  </ItemGroup>
+</Project>
