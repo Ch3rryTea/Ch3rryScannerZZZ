@@ -18,6 +18,8 @@ public sealed class SettingsStoreTests
         Assert.Equal(15, result.Settings.FilterMaxLevel);
         Assert.Equal(DiscRarity.S, result.Settings.FilterMinRarity);
         Assert.Equal(DiscRarity.S, result.Settings.FilterMaxRarity);
+        Assert.False(result.Settings.CheckDataUpdates);
+        Assert.False(result.Settings.CheckVersionUpdates);
     }
 
     [Fact]

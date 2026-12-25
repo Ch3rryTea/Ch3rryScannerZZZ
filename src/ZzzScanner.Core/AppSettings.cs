@@ -12,8 +12,8 @@ public sealed record AppSettings(
     int ScrollSleepWaitMs = 500,
     int ScrollTestWaitMs = 100,
     int RecheckWaitMs = 300,
-    bool? CheckDataUpdates = null,
-    bool? CheckVersionUpdates = null,
+    bool CheckDataUpdates = false,
+    bool CheckVersionUpdates = false,
     string IgnoredDataVersion = "",
     string IgnoredProgramVersion = "",
     string LastUpdateCheckDate = "")
