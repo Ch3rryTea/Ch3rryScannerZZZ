@@ -15,7 +15,10 @@ public sealed class MainForm : Form
     private readonly DiscOcrPipeline _pipeline;
     private readonly GameWindowTracker _windowTracker;
     private readonly SettingsStore _settingsStore;
+    private readonly GitHubUpdateChecker _updateChecker;
     private readonly FileLogger _logger;
+    private readonly string _appVersion;
+    private readonly string _catalogPath;
     private readonly string _tessdataDirectory;
     private readonly string _resultsDirectory;
     private readonly string _debugImagesDirectory;
@@ -31,6 +34,8 @@ public sealed class MainForm : Form
     private readonly Button _exportZodButton;
     private readonly Button _loadZodButton;
     private readonly Button _clearButton;
+    private readonly Button _checkUpdatesButton;
+    private readonly Button _resetSettingsButton;
     private readonly NumericUpDown _minLevelInput;
     private readonly NumericUpDown _maxLevelInput;
     private readonly ComboBox _minRarityInput;
@@ -41,6 +46,8 @@ public sealed class MainForm : Form
     private readonly CheckBox _captureOnReadCheck;
     private readonly CheckBox _saveDebugImagesCheck;
     private readonly CheckBox _processHandleCheck;
+    private readonly CheckBox _checkVersionUpdatesCheck;
+    private readonly CheckBox _checkDataUpdatesCheck;
     private readonly Label _statusHeaderLabel;
     private readonly Label _autoStatusLabel;
     private readonly PictureBox _previewBox;
@@ -54,6 +61,11 @@ public sealed class MainForm : Form
     private Rectangle _savedScreenGameArea = Rectangle.Empty;
     private Rectangle _savedScreenDiscArea = Rectangle.Empty;
     private int _lastFailedScanCount;
+    private bool _rememberSettings = true;
+    private bool _needsFirstStartPrompt;
+    private string _ignoredDataVersion = string.Empty;
+    private string _ignoredProgramVersion = string.Empty;
+    private string _lastUpdateCheckDate = string.Empty;
 
     public MainForm(
         DiscCatalog catalog,
@@ -61,7 +73,10 @@ public sealed class MainForm : Form
         GameWindowTracker windowTracker,
         SettingsStore settingsStore,
         SettingsLoadResult initialSettings,
+        GitHubUpdateChecker updateChecker,
         FileLogger logger,
+        string appVersion,
+        string catalogPath,
         string tessdataDirectory,
         string resultsDirectory,
         string debugImagesDirectory)
@@ -71,7 +86,10 @@ public sealed class MainForm : Form
         ArgumentNullException.ThrowIfNull(windowTracker);
         ArgumentNullException.ThrowIfNull(settingsStore);
         ArgumentNullException.ThrowIfNull(initialSettings);
+        ArgumentNullException.ThrowIfNull(updateChecker);
         ArgumentNullException.ThrowIfNull(logger);
+        ArgumentException.ThrowIfNullOrWhiteSpace(appVersion);
+        ArgumentException.ThrowIfNullOrWhiteSpace(catalogPath);
         ArgumentException.ThrowIfNullOrWhiteSpace(tessdataDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(resultsDirectory);
         ArgumentException.ThrowIfNullOrWhiteSpace(debugImagesDirectory);
@@ -80,14 +98,17 @@ public sealed class MainForm : Form
         _pipeline = pipeline;
         _windowTracker = windowTracker;
         _settingsStore = settingsStore;
+        _updateChecker = updateChecker;
         _logger = logger;
+        _appVersion = appVersion;
+        _catalogPath = catalogPath;
         _tessdataDirectory = tessdataDirectory;
         _resultsDirectory = resultsDirectory;
         _debugImagesDirectory = debugImagesDirectory;
 
-        Text = $"Ch3rryScanner — Data V{_catalog.DataVersion}";
-        Size = new Size(960, 740);
-        MinimumSize = new Size(860, 640);
+        Text = $"Ch3rryScanner V{_appVersion} — Data V{_catalog.DataVersion}";
+        Size = new Size(980, 780);
+        MinimumSize = new Size(880, 660);
         StartPosition = FormStartPosition.CenterScreen;
 
         var rootLayout = new TableLayoutPanel
@@ -187,9 +208,9 @@ public sealed class MainForm : Form
 
         var optionsGroup = new GroupBox
         {
-            Text = "Capture Options",
+            Text = "Capture & Update Options",
             Width = 280,
-            Height = 110,
+            Height = 160,
             Margin = new Padding(0, 6, 0, 6),
         };
 
@@ -197,10 +218,17 @@ public sealed class MainForm : Form
         _saveDebugImagesCheck = new CheckBox { Text = "Save debug images", Left = 10, Top = 48, AutoSize = true };
         _processHandleCheck = new CheckBox { Text = "Use ZZZ process handle (Admin)", Left = 10, Top = 74, AutoSize = true };
         _processHandleCheck.CheckedChanged += (_, _) => _windowTracker.Enabled = _processHandleCheck.Checked;
+        _checkVersionUpdatesCheck = new CheckBox { Text = "Check for app updates on startup", Left = 10, Top = 100, AutoSize = true };
+        _checkDataUpdatesCheck = new CheckBox { Text = "Check for game data updates", Left = 10, Top = 126, AutoSize = true };
 
         optionsGroup.Controls.Add(_captureOnReadCheck);
         optionsGroup.Controls.Add(_saveDebugImagesCheck);
         optionsGroup.Controls.Add(_processHandleCheck);
+        optionsGroup.Controls.Add(_checkVersionUpdatesCheck);
+        optionsGroup.Controls.Add(_checkDataUpdatesCheck);
+
+        _checkUpdatesButton = CreateActionButton("Check for Updates", OnCheckUpdatesClick);
+        _resetSettingsButton = CreateActionButton("Reset Saved Settings", OnResetSettingsClick);
 
         leftPanel.Controls.Add(_statusHeaderLabel);
         leftPanel.Controls.Add(_autoStatusLabel);
@@ -217,6 +245,8 @@ public sealed class MainForm : Form
         leftPanel.Controls.Add(filterGroup);
         leftPanel.Controls.Add(timingGroup);
         leftPanel.Controls.Add(optionsGroup);
+        leftPanel.Controls.Add(_checkUpdatesButton);
+        leftPanel.Controls.Add(_resetSettingsButton);
 
         var rightLayout = new TableLayoutPanel
         {
@@ -255,7 +285,7 @@ public sealed class MainForm : Form
         UpdateStatusHeader();
 
         _logger.MessageLogged += AppendLogLine;
-        _logger.Info($"Ready. Admin={GameWindowTracker.IsAdministrator()}, DataVersion={_catalog.DataVersion}.");
+        _logger.Info($"Ready. App V{_appVersion}, Data V{_catalog.DataVersion}, Admin={GameWindowTracker.IsAdministrator()}.");
         if (!string.IsNullOrWhiteSpace(initialSettings.WarningMessage))
         {
             _logger.Warn(initialSettings.WarningMessage);
@@ -321,12 +351,35 @@ public sealed class MainForm : Form
         return button;
     }
 
-    private void OnFormShown(object? sender, EventArgs e)
+    private async void OnFormShown(object? sender, EventArgs e)
     {
         _readHotkey = new GlobalHotkey(Handle, ReadHotkeyId, Keys.P);
         if (!_readHotkey.Register())
         {
             _logger.Warn("Could not register global hotkey 'P' (may be in use by another app).");
+        }
+
+        if (_needsFirstStartPrompt)
+        {
+            using var dialog = new FirstStartDialog();
+            if (dialog.ShowDialog(this) == DialogResult.OK)
+            {
+                _checkDataUpdatesCheck.Checked = dialog.CheckDataUpdates;
+                _checkVersionUpdatesCheck.Checked = dialog.CheckVersionUpdates;
+                _needsFirstStartPrompt = false;
+                TrySaveSettings();
+                _logger.Info(
+                    $"Saved update preferences: app={dialog.CheckVersionUpdates}, data={dialog.CheckDataUpdates}.");
+            }
+            else
+            {
+                return;
+            }
+        }
+
+        if (_checkVersionUpdatesCheck.Checked || _checkDataUpdatesCheck.Checked)
+        {
+            await RunUpdateCheckAsync(isManual: false);
         }
     }
 
@@ -345,17 +398,163 @@ public sealed class MainForm : Form
         _activeCoordinator?.RequestHardStop();
         _pauseAutoHotkey?.Unregister();
         _readHotkey?.Unregister();
+
+        if (_rememberSettings)
+        {
+            TrySaveSettings();
+        }
+    }
+
+    private async void OnCheckUpdatesClick(object? sender, EventArgs e)
+    {
+        await RunUpdateCheckAsync(isManual: true);
+    }
+
+    private async Task RunUpdateCheckAsync(bool isManual)
+    {
+        _checkUpdatesButton.Enabled = false;
         try
         {
-            _settingsStore.Save(ReadCurrentSettings());
+            var options = new UpdateCheckOptions(
+                CurrentProgramVersion: _appVersion,
+                CurrentDataVersion: _catalog.DataVersion,
+                CheckProgramUpdates: _checkVersionUpdatesCheck.Checked,
+                CheckDataUpdates: _checkDataUpdatesCheck.Checked,
+                IsManual: isManual,
+                IgnoredProgramVersion: _ignoredProgramVersion,
+                IgnoredDataVersion: _ignoredDataVersion,
+                LastUpdateCheckDate: _lastUpdateCheckDate);
+
+            UpdateCheckResult result = await _updateChecker.CheckForUpdatesAsync(options);
+
+            foreach (string warning in result.Warnings)
+            {
+                _logger.Warn(warning);
+            }
+
+            if (result.SkippedByDailyThrottle)
+            {
+                return;
+            }
+
+            _lastUpdateCheckDate = result.CheckedDateUtc;
+
+            if (result.HasAnyUpdate)
+            {
+                using var prompt = new UpdatePromptDialog(result.ProgramUpdate, result.DataUpdate);
+                prompt.ShowDialog(this);
+                HandleUpdatePromptOutcome(prompt.Outcome);
+            }
+            else if (isManual)
+            {
+                MessageBox.Show(
+                    "You are up to date — no updates were found.",
+                    "Ch3rryScanner — Update Checker",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
+        }
+        finally
+        {
+            if (!IsDisposed)
+            {
+                _checkUpdatesButton.Enabled = true;
+            }
+        }
+    }
+
+    private void HandleUpdatePromptOutcome(UpdatePromptOutcome outcome)
+    {
+        if (!string.IsNullOrWhiteSpace(outcome.IgnoredProgramVersion))
+        {
+            _ignoredProgramVersion = outcome.IgnoredProgramVersion;
+            _logger.Info($"Ignored app update version '{_ignoredProgramVersion}'.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(outcome.IgnoredDataVersion))
+        {
+            _ignoredDataVersion = outcome.IgnoredDataVersion;
+            _logger.Info($"Ignored game data version '{_ignoredDataVersion}'.");
+        }
+
+        if (outcome.ApplyDataUpdate && !string.IsNullOrWhiteSpace(outcome.NewDataJson))
+        {
+            ApplyDataUpdateAndRestart(outcome.NewDataJson);
+            return;
+        }
+
+        if (outcome.OpenReleasePage && outcome.ReleasePageUri is not null)
+        {
+            TrySaveSettings();
+            using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
+            {
+                UseShellExecute = true,
+            });
+            Application.Exit();
+        }
+    }
+
+    private void ApplyDataUpdateAndRestart(string newDataJson)
+    {
+        try
+        {
+            _ = DiscCatalog.LoadFromJson(newDataJson);
+
+            string tempPath = _catalogPath + ".tmp";
+            File.WriteAllText(tempPath, newDataJson);
+            File.Move(tempPath, _catalogPath, overwrite: true);
+
+            TrySaveSettings();
+            _logger.Info("Updated ArtifactInfo.json; restarting application.");
+            Application.Restart();
+        }
+        catch (InvalidDataException ex)
+        {
+            _logger.Error($"Rejected invalid ArtifactInfo.json update: {ex.Message}");
+            MessageBox.Show($"Downloaded data failed validation: {ex.Message}", "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (IOException ex)
         {
-            _logger.Error($"Failed to save settings: {ex.Message}");
+            _logger.Error($"Failed writing ArtifactInfo.json update: {ex.Message}");
+            MessageBox.Show($"Could not write updated ArtifactInfo.json: {ex.Message}", "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (UnauthorizedAccessException ex)
         {
-            _logger.Error($"Access denied saving settings: {ex.Message}");
+            _logger.Error($"Access denied writing ArtifactInfo.json update: {ex.Message}");
+            MessageBox.Show($"Access denied writing ArtifactInfo.json: {ex.Message}", "Update Failed", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+    }
+
+    private void OnResetSettingsClick(object? sender, EventArgs e)
+    {
+        DialogResult confirm = MessageBox.Show(
+            $"This will reset all settings to defaults the next time Ch3rryScanner starts.{Environment.NewLine}Are you sure?",
+            "Reset Saved Settings",
+            MessageBoxButtons.YesNo,
+            MessageBoxIcon.Question);
+
+        if (confirm != DialogResult.Yes)
+        {
+            return;
+        }
+
+        try
+        {
+            if (File.Exists(_settingsStore.FilePath))
+            {
+                File.Delete(_settingsStore.FilePath);
+            }
+
+            _rememberSettings = false;
+            _logger.Info("Deleted settings.json; defaults will be restored on next launch.");
+        }
+        catch (IOException ex)
+        {
+            _logger.Error($"Failed to delete settings.json: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.Error($"Access denied deleting settings.json: {ex.Message}");
         }
     }
 
@@ -755,6 +954,8 @@ public sealed class MainForm : Form
         _exportZodButton.Enabled = !isActive;
         _loadZodButton.Enabled = !isActive;
         _clearButton.Enabled = !isActive;
+        _checkUpdatesButton.Enabled = !isActive;
+        _resetSettingsButton.Enabled = !isActive;
 
         _pauseResumeButton.Enabled = isActive;
         _stopSoftButton.Enabled = isActive;
@@ -816,6 +1017,13 @@ public sealed class MainForm : Form
         _captureOnReadCheck.Checked = normalized.CaptureOnRead;
         _saveDebugImagesCheck.Checked = normalized.SaveDebugImages;
         _processHandleCheck.Checked = normalized.ProcessHandleInteractions;
+
+        _needsFirstStartPrompt = !normalized.CheckDataUpdates.HasValue || !normalized.CheckVersionUpdates.HasValue;
+        _checkDataUpdatesCheck.Checked = normalized.CheckDataUpdates ?? false;
+        _checkVersionUpdatesCheck.Checked = normalized.CheckVersionUpdates ?? false;
+        _ignoredDataVersion = normalized.IgnoredDataVersion;
+        _ignoredProgramVersion = normalized.IgnoredProgramVersion;
+        _lastUpdateCheckDate = normalized.LastUpdateCheckDate;
     }
 
     private AppSettings ReadCurrentSettings()
@@ -833,7 +1041,28 @@ public sealed class MainForm : Form
             ProcessHandleInteractions: _processHandleCheck.Checked,
             ClickSleepWaitMs: (int)_clickWaitInput.Value,
             ScrollSleepWaitMs: (int)_scrollWaitInput.Value,
-            RecheckWaitMs: (int)_recheckWaitInput.Value).Normalized();
+            RecheckWaitMs: (int)_recheckWaitInput.Value,
+            CheckDataUpdates: _needsFirstStartPrompt ? null : _checkDataUpdatesCheck.Checked,
+            CheckVersionUpdates: _needsFirstStartPrompt ? null : _checkVersionUpdatesCheck.Checked,
+            IgnoredDataVersion: _ignoredDataVersion,
+            IgnoredProgramVersion: _ignoredProgramVersion,
+            LastUpdateCheckDate: _lastUpdateCheckDate).Normalized();
+    }
+
+    private void TrySaveSettings()
+    {
+        try
+        {
+            _settingsStore.Save(ReadCurrentSettings());
+        }
+        catch (IOException ex)
+        {
+            _logger.Error($"Failed to save settings: {ex.Message}");
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.Error($"Access denied saving settings: {ex.Message}");
+        }
     }
 
     private void UpdateStatusHeader()

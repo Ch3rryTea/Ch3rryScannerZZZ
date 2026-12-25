@@ -1,3 +1,4 @@
+using System.Reflection;
 using ZzzScanner.Core;
 using ZzzScanner.Platform.Windows;
 using ZzzScanner.Vision;
@@ -33,6 +34,13 @@ internal static class Program
             var settingsStore = new SettingsStore(settingsPath);
             SettingsLoadResult settingsResult = settingsStore.Load();
 
+            using var httpClient = new HttpClient
+            {
+                Timeout = TimeSpan.FromSeconds(10),
+            };
+            httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Ch3rryScanner/1.0");
+            var updateChecker = new GitHubUpdateChecker(httpClient);
+
             using var ocr = new TesseractDiscOcr(tessdataDir, catalog);
             var pipeline = new DiscOcrPipeline(ocr);
             var tracker = new GameWindowTracker
@@ -40,13 +48,18 @@ internal static class Program
                 Enabled = settingsResult.Settings.ProcessHandleInteractions,
             };
 
+            string appVersion = GetAppVersion();
+
             using var mainForm = new MainForm(
                 catalog,
                 pipeline,
                 tracker,
                 settingsStore,
                 settingsResult,
+                updateChecker,
                 logger,
+                appVersion,
+                catalogPath,
                 tessdataDir,
                 resultsDir,
                 debugImagesDir);
@@ -68,6 +81,12 @@ internal static class Program
             logger.Error(ex.Message);
             ShowStartupError("Failed to read scanner files.", ex.Message);
         }
+    }
+
+    private static string GetAppVersion()
+    {
+        Version? version = Assembly.GetExecutingAssembly().GetName().Version;
+        return version is not null ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}" : "1.0.0";
     }
 
     private static void ShowStartupError(string heading, string details)
