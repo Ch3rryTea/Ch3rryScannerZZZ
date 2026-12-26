@@ -217,10 +217,9 @@ public sealed class AutoScanCoordinatorTests
         var coordinator = new AutoScanCoordinator(adapter, factory);
 
         Task<AutoScanResult> runTask = coordinator.RunAsync(FastOptions with { WorkerCount = 1 });
-        Task completed = await Task.WhenAny(runTask, Task.Delay(TimeSpan.FromSeconds(5)));
 
-        Assert.Same(runTask, completed);
-        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(() => runTask);
+        InvalidOperationException ex = await Assert.ThrowsAsync<InvalidOperationException>(
+            () => runTask.WaitAsync(TimeSpan.FromSeconds(5)));
         Assert.Contains("Tesseract crashed", ex.Message, StringComparison.Ordinal);
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
         Assert.All(factory.CreatedWorkers, w => Assert.True(w.IsDisposed));
