@@ -19,7 +19,6 @@
 - **Direct ZOD JSON Export** — Exports all stored discs directly to `Scan_Results/export*.ZOD.json` for import into Zenless Optimizer.
 - **Auto-Focus ZZZ Window** — Tracks and focuses the `ZenlessZoneZero` window automatically (supports windowed mode and multi-monitor setups), with a toggle to fall back to manual primary-screen capture.
 - **Opt-In Update Checks** — Both app release checks and `ArtifactInfo.json` game-data checks default to **off** (no startup network traffic unless enabled under **Options** or triggered manually via **Check for Updates**).
-- **Administrator Verification** — Displays a color-coded **`Admin: OK`** / **`Admin: Required`** header and warns on startup if launched without elevation.
 
 ## Prerequisites
 
@@ -44,22 +43,6 @@
 - **Starting at the very bottom of the inventory:** Starting Auto-Scan while already scrolled all the way to the very bottom of the Drive Disc list can cause unexpected upward scrolling (ZZZ snaps a slightly clipped top row into view on the first click). Start from the top or middle of the list—or scroll up slightly before clicking **Start Auto Scan**.
 - **Elevation (`Admin: Required`):** If clicks or `Esc` pause do not register while Zenless Zone Zero is focused, restart Ch3rryScanner as Administrator.
 - **Window moved or resized during scan:** Auto-Scan stops safely if the ZZZ window is moved, resized, or closed mid-scan; re-run **Prepare Auto Scan** before starting again.
-
-## Build & Package from Source
-
-Run from the repository root:
-
-```powershell
-dotnet format Ch3rryScanner.sln --verify-no-changes
-dotnet build Ch3rryScanner.sln -c Release -warnaserror
-dotnet test Ch3rryScanner.sln -c Release --verbosity normal --blame-hang-timeout 10s
-```
-
-To build and assemble a portable release archive under `release/`:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\package-release.ps1
-```
 
 ## Safety & Disclaimer
 
