@@ -102,6 +102,63 @@ public sealed class DiscGridDetectorTests
     }
 
     [Fact]
+    public void EqualizeGrid_MidListWithPartialClippedTopRowAndChrome_ExcludesClippedRowAndStartsAtLeftmostFullColumn()
+    {
+        var raw = new List<Point>
+        {
+            // Stray UI chrome above the grid to the left of column 0.
+            new(40, 40),
+            // Partially clipped top row exposing only 3 of 9 rarity badges.
+            new(200, 120),
+            new(350, 121),
+            new(450, 119),
+        };
+
+        // 4 complete 9-column rows below the clipped top row.
+        for (int r = 0; r < 4; r++)
+        {
+            int y = 250 + (r * 140);
+            for (int c = 0; c < 9; c++)
+            {
+                raw.Add(new Point(100 + (c * 50), y));
+            }
+        }
+
+        List<List<Point>> grid = DiscGridDetector.EqualizeGrid(raw, rowTolerance: 20, colTolerance: 20);
+
+        Assert.Equal(4, grid.Count);
+        Assert.All(grid, row => Assert.Equal(9, row.Count));
+        Assert.Equal(new Point(100, 250), grid[0][0]);
+        Assert.Equal(new Point(500, 250), grid[0][8]);
+        Assert.DoesNotContain(grid, row => row[0].Y < 250);
+    }
+
+    [Fact]
+    public void EqualizeGrid_PartialBottomRowBelowFullRows_PreservesPartialBottomRowAndFullColumnWidth()
+    {
+        var raw = new List<Point>();
+        for (int r = 0; r < 3; r++)
+        {
+            int y = 250 + (r * 140);
+            for (int c = 0; c < 9; c++)
+            {
+                raw.Add(new Point(100 + (c * 50), y));
+            }
+        }
+
+        // Partial bottom row with only 2 discs on the left.
+        raw.Add(new Point(100, 670));
+        raw.Add(new Point(150, 670));
+
+        List<List<Point>> grid = DiscGridDetector.EqualizeGrid(raw, rowTolerance: 20, colTolerance: 20);
+
+        Assert.Equal(4, grid.Count);
+        Assert.All(grid, row => Assert.Equal(9, row.Count));
+        Assert.Equal(new Point(100, 250), grid[0][0]);
+        Assert.Equal(new Point(100, 670), grid[3][0]);
+    }
+
+    [Fact]
     public void Win32NativeInputStructSize_MatchesArchitecture()
     {
         int expected = IntPtr.Size == 8 ? 40 : 28;

@@ -144,17 +144,31 @@ public static class DiscGridDetector
         int effectiveRowTolerance = Math.Max(1, rowTolerance);
         int effectiveColTolerance = Math.Max(1, colTolerance);
 
-        var rowClusters = new List<List<int>>();
-        var colClusters = new List<List<int>>();
-
+        var rowGroups = new List<List<Point>>();
         foreach (Point pt in rawPoints)
         {
-            AddToCluster(rowClusters, pt.Y, effectiveRowTolerance);
-            AddToCluster(colClusters, pt.X, effectiveColTolerance);
+            AddPointToRowGroup(rowGroups, pt, effectiveRowTolerance);
         }
 
-        List<int> avgRows = rowClusters
-            .Select(c => (int)Math.Round(c.Average()))
+        rowGroups.Sort((a, b) => a.Average(p => p.Y).CompareTo(b.Average(p => p.Y)));
+        TrimLeadingClippedOrIncompleteRows(rowGroups);
+
+        var colClusters = new List<List<int>>();
+        foreach (List<Point> rowGroup in rowGroups)
+        {
+            foreach (Point pt in rowGroup)
+            {
+                AddToCluster(colClusters, pt.X, effectiveColTolerance);
+            }
+        }
+
+        if (rowGroups.Count >= 3 && colClusters.Any(c => c.Count >= 2))
+        {
+            colClusters.RemoveAll(c => c.Count < 2);
+        }
+
+        List<int> avgRows = rowGroups
+            .Select(g => (int)Math.Round(g.Average(p => p.Y)))
             .OrderBy(y => y)
             .ToList();
 
@@ -176,6 +190,71 @@ public static class DiscGridDetector
         }
 
         return grid;
+    }
+
+    private static void AddPointToRowGroup(List<List<Point>> rowGroups, Point pt, int tolerance)
+    {
+        foreach (List<Point> group in rowGroups)
+        {
+            if (Math.Abs(pt.Y - group.Average(p => p.Y)) <= tolerance)
+            {
+                group.Add(pt);
+                return;
+            }
+        }
+
+        rowGroups.Add([pt]);
+    }
+
+    private static void TrimLeadingClippedOrIncompleteRows(List<List<Point>> rowGroups)
+    {
+        while (rowGroups.Count >= 3)
+        {
+            int fullRowCount = 0;
+            for (int i = 1; i < rowGroups.Count; i++)
+            {
+                if (rowGroups[i].Count > fullRowCount)
+                {
+                    fullRowCount = rowGroups[i].Count;
+                }
+            }
+
+            int leadingCount = rowGroups[0].Count;
+            bool isIncompleteLeadingRow =
+                fullRowCount >= 3 &&
+                (leadingCount <= fullRowCount - 2 || leadingCount * 2 <= fullRowCount);
+
+            if (isIncompleteLeadingRow)
+            {
+                rowGroups.RemoveAt(0);
+                continue;
+            }
+
+            int[] avgYs = rowGroups.Select(g => (int)Math.Round(g.Average(p => p.Y))).ToArray();
+            var lowerGaps = new List<int>(avgYs.Length - 2);
+            for (int i = 1; i < avgYs.Length - 1; i++)
+            {
+                int gap = avgYs[i + 1] - avgYs[i];
+                if (gap > 0)
+                {
+                    lowerGaps.Add(gap);
+                }
+            }
+
+            if (lowerGaps.Count > 0)
+            {
+                lowerGaps.Sort();
+                int typicalRowPitch = lowerGaps[lowerGaps.Count / 2];
+                int topGap = avgYs[1] - avgYs[0];
+                if (topGap < (typicalRowPitch * 0.85))
+                {
+                    rowGroups.RemoveAt(0);
+                    continue;
+                }
+            }
+
+            break;
+        }
     }
 
     private static void TryRecordExpandedSegment(
