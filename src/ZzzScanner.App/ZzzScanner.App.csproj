@@ -7,6 +7,12 @@
     <RootNamespace>ZzzScanner.App</RootNamespace>
     <AssemblyName>Ch3rryScanner</AssemblyName>
     <ApplicationIcon>..\..\assets\Ch3rryScanner.ico</ApplicationIcon>
+    <Product>Ch3rryScanner</Product>
+    <Authors>Ch3rryTea</Authors>
+    <Description>A .NET 8 Drive Disc OCR scanner for Zenless Zone Zero that exports Zenless Optimizer Data (ZOD) JSON.</Description>
+    <RepositoryUrl>https://github.com/Ch3rryTea/Ch3rryScannerZZZ</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
   </PropertyGroup>
 
   <ItemGroup>

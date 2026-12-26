@@ -4,6 +4,10 @@
 # Keep PowerShell scripts LF (compatible with Windows PowerShell 5.1+ and PS 7+)
 *.ps1 text eol=lf
 
+# Keep Windows batch scripts CRLF (required by cmd.exe)
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
 # Explicitly mark binary assets so Git never alters them
 *.png binary
 *.jpg binary

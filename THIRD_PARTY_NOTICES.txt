@@ -1,0 +1,78 @@
+Ch3rryScanner - Third-Party Notices & Attributions
+==================================================
+
+Ch3rryScanner is licensed under the Apache License, Version 2.0.
+Full license text: https://www.apache.org/licenses/LICENSE-2.0
+
+This distribution incorporates or builds upon the following third-party
+software, trained models, and upstream projects. All listed licenses are
+compatible with Apache-2.0.
+
+-------------------------------------------------------------------------------
+1. Upstream Projects & Inspiration
+-------------------------------------------------------------------------------
+
+AdeptiScanner-ZZZ
+  URL: https://github.com/D1firehail/AdeptiScanner-ZZZ
+  License: Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  Notes: Original OCR-based Drive Disc scanner that Ch3rryScanner is
+         refactored from.
+
+WFInfo
+  URL: https://github.com/WFCD/WFInfo
+  License: Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+  Notes: Code patterns originally adapted by AdeptiScanner-ZZZ.
+
+Inventory_Kamera (genshin.traineddata)
+  URL: https://github.com/Andrewthe13th/Inventory_Kamera
+  License: MIT (https://opensource.org/licenses/MIT)
+  Notes: Trained Tesseract OCR language data file (assets/tessdata/genshin.traineddata).
+
+-------------------------------------------------------------------------------
+2. Runtime Dependencies (Shipped in Release Package)
+-------------------------------------------------------------------------------
+
+Tesseract (5.2.0) & Tesseract.Drawing (5.2.0)
+  Copyright (c) 2012-2022 Charles Weld
+  URL: https://github.com/charlesw/tesseract
+  License: Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+InteropDotNet (bundled with Tesseract 5.2.0)
+  Copyright (c) 2014 Andrey Akinshin
+  URL: https://github.com/AndreyAkinshin/InteropDotNet
+  License: MIT (https://opensource.org/licenses/MIT)
+
+Tesseract OCR (native binaries bundled by Tesseract 5.2.0)
+  URL: https://github.com/tesseract-ocr/tesseract
+  License: Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+Leptonica (native binaries bundled by Tesseract 5.2.0)
+  Copyright (c) 2001 Leptonica
+  URL: https://github.com/DanBloomberg/leptonica
+  License: BSD-2-Clause (https://opensource.org/licenses/BSD-2-Clause)
+
+System.Drawing.Common (8.0.10)
+  Copyright (c) .NET Foundation and Contributors
+  URL: https://github.com/dotnet/runtime
+  License: MIT (https://opensource.org/licenses/MIT)
+
+-------------------------------------------------------------------------------
+3. Development & Test Dependencies (Not Shipped in Release Package)
+-------------------------------------------------------------------------------
+
+Microsoft.NET.Test.Sdk (17.11.1) - MIT
+  https://github.com/microsoft/vstest
+
+xUnit (2.9.2) & xunit.runner.visualstudio (2.8.2) - Apache-2.0
+  https://github.com/xunit/xunit
+
+coverlet.collector (6.0.2) - MIT
+  https://github.com/coverlet-coverage/coverlet
+
+-------------------------------------------------------------------------------
+4. Non-Affiliation Notice
+-------------------------------------------------------------------------------
+
+Zenless Zone Zero is a trademark of HoYoverse / Cognosphere Pte. Ltd.
+Ch3rryScanner is an independent, fan-made open-source project and is not
+affiliated with or endorsed by HoYoverse or Cognosphere Pte. Ltd.

@@ -12,9 +12,15 @@ LegacyCode/
 *.userosscache
 *.sln.docstates
 *.cache
+*.pdb
 project.lock.json
 project.fragment.lock.json
 artifacts/
+
+# Local release staging & archives
+release/
+dist/
+*.zip
 
 # Test results & coverage
 TestResults/
@@ -22,15 +28,19 @@ TestResults/
 *.coverage
 *.coveragexml
 
-# User settings, secrets, and runtime OCR dumps
+# User settings, secrets, and runtime OCR dumps / debug screenshots
 settings.json
 .env
 *.env
 *.log
+*.bak
+*.tmp
 DebugImages/
 CapturedImages/
 Scan_Results/
 ScannerOutput/
+zzz_failed_*.png
+zzz_auto_card_*.png
 
 # OS metadata
 Thumbs.db
