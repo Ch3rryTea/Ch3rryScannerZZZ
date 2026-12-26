@@ -353,50 +353,72 @@ public sealed class AutoScanCoordinator
         }
     }
 
+    private static void NormalizeGridOrdering(List<List<GridPoint>> equalizedGrid)
+    {
+        equalizedGrid.RemoveAll(row => row.Count == 0);
+        foreach (List<GridPoint> row in equalizedGrid)
+        {
+            row.Sort((a, b) => a.X.CompareTo(b.X));
+        }
+
+        equalizedGrid.Sort((a, b) => a[0].Y.CompareTo(b[0].Y));
+    }
+
     private static void TrimClippedTopRow(List<List<GridPoint>> equalizedGrid, GridRect gridArea)
     {
-        if (equalizedGrid.Count < 3)
-        {
-            return;
-        }
+        NormalizeGridOrdering(equalizedGrid);
 
-        var rowYs = new List<int>(equalizedGrid.Count);
-        for (int i = 0; i < equalizedGrid.Count; i++)
+        while (equalizedGrid.Count >= 3)
         {
-            if (equalizedGrid[i].Count == 0)
+            int fullRowCount = 0;
+            for (int i = 1; i < equalizedGrid.Count; i++)
             {
-                return;
+                if (equalizedGrid[i].Count > fullRowCount)
+                {
+                    fullRowCount = equalizedGrid[i].Count;
+                }
             }
 
-            rowYs.Add(equalizedGrid[i][0].Y);
-        }
-
-        var lowerGaps = new List<int>(rowYs.Count - 2);
-        for (int i = 1; i < rowYs.Count - 1; i++)
-        {
-            int gap = rowYs[i + 1] - rowYs[i];
-            if (gap > 0)
+            int leadingCount = equalizedGrid[0].Count;
+            bool isIncompleteLeadingRow =
+                fullRowCount >= 3 &&
+                (leadingCount <= fullRowCount - 2 || leadingCount * 2 <= fullRowCount);
+            if (isIncompleteLeadingRow)
             {
-                lowerGaps.Add(gap);
+                equalizedGrid.RemoveAt(0);
+                continue;
             }
-        }
 
-        if (lowerGaps.Count == 0)
-        {
-            return;
-        }
+            var lowerGaps = new List<int>(equalizedGrid.Count - 2);
+            for (int i = 1; i < equalizedGrid.Count - 1; i++)
+            {
+                int gap = equalizedGrid[i + 1][0].Y - equalizedGrid[i][0].Y;
+                if (gap > 0)
+                {
+                    lowerGaps.Add(gap);
+                }
+            }
 
-        lowerGaps.Sort();
-        int typicalRowPitch = lowerGaps[lowerGaps.Count / 2];
-        int topGap = rowYs[1] - rowYs[0];
-        int topMargin = rowYs[0] - gridArea.Y;
+            if (lowerGaps.Count == 0)
+            {
+                break;
+            }
 
-        bool isCompressedTopRow = topGap < (typicalRowPitch * 0.8);
-        bool isClippedAgainstTopEdge = topMargin < (typicalRowPitch * 0.75);
+            lowerGaps.Sort();
+            int typicalRowPitch = lowerGaps[lowerGaps.Count / 2];
+            int topGap = equalizedGrid[1][0].Y - equalizedGrid[0][0].Y;
+            int topMargin = equalizedGrid[0][0].Y - gridArea.Y;
 
-        if (isCompressedTopRow || isClippedAgainstTopEdge)
-        {
-            equalizedGrid.RemoveAt(0);
+            bool isCompressedTopRow = topGap < (typicalRowPitch * 0.85);
+            bool isClippedAgainstTopEdge = topMargin < (typicalRowPitch * 0.75);
+
+            if (isCompressedTopRow || isClippedAgainstTopEdge)
+            {
+                equalizedGrid.RemoveAt(0);
+                continue;
+            }
+
+            break;
         }
     }
 

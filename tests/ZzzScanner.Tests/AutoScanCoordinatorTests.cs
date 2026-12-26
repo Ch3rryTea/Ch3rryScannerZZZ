@@ -1108,6 +1108,125 @@ public sealed class AutoScanCoordinatorTests
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 
+    [Fact]
+    public async Task RunAsync_MidListWithPartialClippedTopRow_ExcludesClippedRowAndStartsAtLeftmostFullDisc()
+    {
+        static Dictionary<GridPoint, string> MakeMidListPartialTopGrid(int firstFullRow)
+        {
+            var map = new Dictionary<GridPoint, string>
+            {
+                // Partially clipped top row exposing only 3 mid-row rarity badges (missing col 0).
+                [new GridPoint(200, 120)] = $"CLIPPED_R{firstFullRow - 1}C2",
+                [new GridPoint(350, 120)] = $"CLIPPED_R{firstFullRow - 1}C5",
+                [new GridPoint(450, 120)] = $"CLIPPED_R{firstFullRow - 1}C7",
+            };
+
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    map[new GridPoint(100 + (c * 50), 250 + (r * 140))] = $"R{firstFullRow + r}C{c}";
+                }
+            }
+
+            return map;
+        }
+
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                MakeMidListPartialTopGrid(firstFullRow: 2),
+                MakeMidListPartialTopGrid(firstFullRow: 3),
+            ]);
+
+        var clickedPoints = new List<GridPoint>();
+        adapter.OnBeforeClick = pt => clickedPoints.Add(pt);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(45, result.CapturedCount);
+        Assert.Equal(45, result.Discs.Count);
+
+        // First click must be strictly (col 0, top full row) = (100, 250), with zero clicks above Y=250.
+        Assert.NotEmpty(clickedPoints);
+        Assert.Equal(new GridPoint(100, 250), clickedPoints[0]);
+        Assert.DoesNotContain(clickedPoints, pt => pt.Y < 250);
+
+        // First row proceeds strictly horizontally left-to-right with no diagonal jumps.
+        GridPoint[] expectedFirstRow = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 250)).ToArray();
+        Assert.Equal(expectedFirstRow, clickedPoints.Take(9));
+
+        // Zero upward scroll notches.
+        Assert.NotEmpty(adapter.ScrollNotchesHistory);
+        Assert.All(adapter.ScrollNotchesHistory, notches => Assert.True(notches < 0));
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_MidListCleanFullRows_StartsAtLeftmostRow0WithStrictHorizontalClicksAndZeroUpwardScrolls()
+    {
+        static Dictionary<GridPoint, string> MakeCleanMidListGrid(int firstVisibleRow)
+        {
+            var map = new Dictionary<GridPoint, string>();
+            for (int r = 0; r < 4; r++)
+            {
+                for (int c = 0; c < 9; c++)
+                {
+                    map[new GridPoint(100 + (c * 50), 250 + (r * 140))] = $"R{firstVisibleRow + r}C{c}";
+                }
+            }
+
+            return map;
+        }
+
+        var adapter = new FakeAutoScanAdapter(
+            rowsPerScroll:
+            [
+                MakeCleanMidListGrid(firstVisibleRow: 4),
+                MakeCleanMidListGrid(firstVisibleRow: 5),
+            ]);
+
+        var clickedPoints = new List<GridPoint>();
+        adapter.OnBeforeClick = pt => clickedPoints.Add(pt);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(45, result.CapturedCount);
+        Assert.Equal(45, result.Discs.Count);
+
+        GridPoint[] expectedRow0 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 250)).ToArray();
+        GridPoint[] expectedRow1 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 390)).ToArray();
+        GridPoint[] expectedRow2 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 530)).ToArray();
+
+        Assert.Equal(expectedRow0.Concat(expectedRow1).Concat(expectedRow2), clickedPoints.Take(27));
+        Assert.NotEmpty(adapter.ScrollNotchesHistory);
+        Assert.All(adapter.ScrollNotchesHistory, notches => Assert.True(notches < 0));
+
+        HashSet<string> actualNames = result.Discs
+            .Select(d => d.SetAndSlot?.PlainText ?? string.Empty)
+            .ToHashSet(StringComparer.Ordinal);
+        Assert.Equal(45, actualNames.Count);
+        for (int r = 4; r <= 8; r++)
+        {
+            for (int c = 0; c < 9; c++)
+            {
+                Assert.Contains($"TestSet_R{r}C{c} [1]", actualNames);
+            }
+        }
+
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
     private sealed class FakeCapturedFrame : ICapturedFrame
     {
         public FakeCapturedFrame(string hash) => Hash = hash;
