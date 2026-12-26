@@ -51,7 +51,7 @@ try {
     if (Test-Path $stageDir) { Remove-Item -Recurse -Force $stageDir }
     if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
 
-    $appDest = Join-Path $stageDir 'net8.0-windows'
+    $appDest = $stageDir
     New-Item -ItemType Directory -Path $appDest -Force | Out-Null
 
     # Copy build output while excluding runtime/user scratch artifacts
@@ -62,7 +62,7 @@ try {
     }
 
     # Copy root launcher and release documentation
-    $rootFiles = @('Run Ch3rryScanner.bat', 'README.md', 'THIRD_PARTY_NOTICES.txt', 'LICENSE')
+    $rootFiles = @('README.md', 'THIRD_PARTY_NOTICES.txt', 'LICENSE')
     foreach ($file in $rootFiles) {
         $srcFile = Join-Path $repoRoot $file
         if (Test-Path $srcFile) {

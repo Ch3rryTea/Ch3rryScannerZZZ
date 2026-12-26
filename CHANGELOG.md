@@ -9,4 +9,4 @@ Initial public release of **Ch3rryScanner**, a ground-up `.NET 8` WinForms refac
 - **Guided Auto-Scan** with **Prepare Auto Scan** calibration preview, strict left-to-right row stepping, single-pass bottom-of-list detection, global `Esc` pause/resume, **Stop Now** hard cancel, and completion chime/dialog.
 - **Manual Single-Disc Capture** (**Add Disc**) and direct **Zenless Optimizer Data (ZOD)** JSON export to `Scan_Results/`.
 - **Auto-Focus ZZZ Window** support for windowed mode and multi-monitor setups, plus Per-Monitor V2 DPI awareness and opt-in update checks.
-- **Portable Release Packaging** with root-level `Run Ch3rryScanner.bat` launcher and `package-release.ps1`.
+- **Portable Release Packaging** with `Ch3rryScanner.exe` at the archive root via `package-release.ps1`.

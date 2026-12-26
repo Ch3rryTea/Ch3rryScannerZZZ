@@ -29,7 +29,7 @@
 
 ## How to Use
 
-1. **Extract & Launch as Administrator** — Extract the release `.zip` to a folder of your choice, then right-click **`Run Ch3rryScanner.bat`** (or `net8.0-windows\Ch3rryScanner.exe`) and choose **Run as administrator** (required for game window capture, the global `Esc` pause hotkey, and simulated mouse input).
+1. **Extract & Launch as Administrator** — Extract the release `.zip` to a folder of your choice, then right-click **`Ch3rryScanner.exe`** and choose **Run as administrator** (required for game window capture, the global `Esc` pause hotkey, and simulated mouse input).
 2. **Open Disc Storage in ZZZ** — Launch **Zenless Zone Zero**, open **Storage → Drive Discs**, and scroll to the top of your disc list.
 3. **Prepare Auto Scan** — Click **Prepare Auto Scan** and verify the cropped card preview, parsed log output, and green **`Auto-Scan: Ready`** status. *(This calibration read is not added to your stored disc list.)*
 4. **Start Auto Scan** — Click **Start Auto Scan** to scan and scroll through your discs automatically.
