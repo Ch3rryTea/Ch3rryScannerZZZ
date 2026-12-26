@@ -9,6 +9,7 @@ public sealed class AutoScanCoordinator
     private const int MaxFadeRetries = 10;
     private const int MaxScrollNotches = 2;
     private const int ChannelCapacity = 64;
+    private const int RowShiftTolerancePx = 3;
 
     private readonly IAutoScanCaptureAdapter _captureAdapter;
     private readonly IDiscOcrWorkerFactory _workerFactory;
@@ -352,6 +353,53 @@ public sealed class AutoScanCoordinator
         }
     }
 
+    private static void TrimClippedTopRow(List<List<GridPoint>> equalizedGrid, GridRect gridArea)
+    {
+        if (equalizedGrid.Count < 3)
+        {
+            return;
+        }
+
+        var rowYs = new List<int>(equalizedGrid.Count);
+        for (int i = 0; i < equalizedGrid.Count; i++)
+        {
+            if (equalizedGrid[i].Count == 0)
+            {
+                return;
+            }
+
+            rowYs.Add(equalizedGrid[i][0].Y);
+        }
+
+        var lowerGaps = new List<int>(rowYs.Count - 2);
+        for (int i = 1; i < rowYs.Count - 1; i++)
+        {
+            int gap = rowYs[i + 1] - rowYs[i];
+            if (gap > 0)
+            {
+                lowerGaps.Add(gap);
+            }
+        }
+
+        if (lowerGaps.Count == 0)
+        {
+            return;
+        }
+
+        lowerGaps.Sort();
+        int typicalRowPitch = lowerGaps[lowerGaps.Count / 2];
+        int topGap = rowYs[1] - rowYs[0];
+        int topMargin = rowYs[0] - gridArea.Y;
+
+        bool isCompressedTopRow = topGap < (typicalRowPitch * 0.8);
+        bool isClippedAgainstTopEdge = topMargin < (typicalRowPitch * 0.75);
+
+        if (isCompressedTopRow || isClippedAgainstTopEdge)
+        {
+            equalizedGrid.RemoveAt(0);
+        }
+    }
+
     private static int FindClosestRowIndex(IReadOnlyList<IReadOnlyList<GridPoint>> grid, int targetY)
     {
         int bestIndex = 0;
@@ -482,6 +530,8 @@ public sealed class AutoScanCoordinator
             report("No disc grid detected.");
             return;
         }
+
+        TrimClippedTopRow(equalizedGrid, gridArea);
 
         int rowCount = equalizedGrid.Count;
         int baseScrollRowY = rowCount > 2 && equalizedGrid[rowCount - 2].Count > 0
@@ -732,6 +782,9 @@ public sealed class AutoScanCoordinator
     {
         IReadOnlyList<IReadOnlyList<GridPoint>>? lastRecheckGrid = null;
         int lastBestRowIdx = -1;
+        int currentRowY = equalizedGrid[currRowNum].Count > 0
+            ? equalizedGrid[currRowNum][0].Y
+            : baseScrollRowY;
 
         for (int notch = 0; notch < MaxScrollNotches; notch++)
         {
@@ -791,6 +844,15 @@ public sealed class AutoScanCoordinator
 
                 return new ScrollResult(true, probe.ProbedFrames, probe.ProbedColumnCount, isBottomVisibleRow);
             }
+
+            // If the candidate row neither changed content nor shifted vertically, the scrollbar
+            // is already at the bottom; stop immediately instead of issuing a second failed scroll.
+            if (Math.Abs(candidateRow[0].Y - currentRowY) <= RowShiftTolerancePx)
+            {
+                break;
+            }
+
+            currentRowY = candidateRow[0].Y;
         }
 
         if (lastRecheckGrid is not null && lastRecheckGrid.Count > 0)
@@ -912,7 +974,11 @@ public sealed class AutoScanCoordinator
                     if (distinctMatchingHashes is not null)
                     {
                         distinctMatchingHashes.Add(probe.Hash);
-                        if (matchingCols > majorityThreshold && distinctMatchingHashes.Count >= 2)
+                        bool confirmedSameRowWithoutFlicker =
+                            changedCols == 0 && matchingCols >= 2 && distinctMatchingHashes.Count >= 2;
+                        bool confirmedSameRowWithFlickerGuard =
+                            matchingCols > majorityThreshold && distinctMatchingHashes.Count >= 2;
+                        if (confirmedSameRowWithoutFlicker || confirmedSameRowWithFlickerGuard)
                         {
                             DisposeFrames(probedFrames);
                             return ScrollProbeResult.Unchanged;
