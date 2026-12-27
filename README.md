@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/ellen.png" alt="Ch3rryScanner" width="140" />
   <h1>Ch3rryScanner</h1>
-  <p>A .NET 8 Drive Disc OCR scanner for <strong>Zenless Zone Zero</strong> that exports <strong>Zenless Optimizer Data (ZOD)</strong> JSON.</p>
+  <p>A .NET 8 Drive Disc OCR scanner for <strong>Zenless Zone Zero</strong> that exports <strong>ZOD</strong> JSON.</p>
   <p>
     <a href="https://github.com/Ch3rryTea/Ch3rryScannerZZZ/releases/latest"><img src="https://img.shields.io/github/v/release/Ch3rryTea/Ch3rryScannerZZZ?style=flat-square&label=Release" alt="Latest Release" /></a>
     <a href="https://github.com/Ch3rryTea/Ch3rryScannerZZZ/actions/workflows/build.yaml"><img src="https://github.com/Ch3rryTea/Ch3rryScannerZZZ/actions/workflows/build.yaml/badge.svg" alt="Build and Test" /></a>
@@ -21,7 +21,7 @@
 - **Guided Auto-Scan Workflow** — **Prepare Auto Scan** captures the game window, previews the cropped disc card, and verifies OCR without adding the test disc; once verified, status turns green (**`Auto-Scan: Ready`**) and unlocks **Start Auto Scan**.
 - **Live Controls & Completion Alert** — Pause anytime with **Esc** (or **Pause (Esc)**; also auto-pauses when the scanner regains focus), resume with **Resume**, abort immediately with **Stop Now**, and get an audio chime + foreground summary dialog when scanning finishes.
 - **Manual Single-Disc Capture** — Use **Add Disc** whenever you only want to scan and store the currently selected Drive Disc.
-- **Direct ZOD JSON Export** — Exports all stored discs directly to `Scan_Results/export*.ZOD.json` for import into Zenless Optimizer.
+- **Direct ZOD JSON Export** — Exports all stored discs directly to `Scan_Results/export*.ZOD.json`.
 - **Auto-Focus ZZZ Window** — Tracks and focuses the `ZenlessZoneZero` window automatically (supports windowed mode and multi-monitor setups), with a toggle to fall back to manual primary-screen capture.
 - **Opt-In Update Checks** — Both app release checks and `ArtifactInfo.json` game-data checks default to **off** (no startup network traffic unless enabled under **Options** or triggered manually via **Check for Updates**).
 
@@ -40,7 +40,7 @@
 4. **Start Auto Scan** — Click **Start Auto Scan** to scan and scroll through your discs automatically.
    > **Warning:** **Do not move the mouse or touch the keyboard while Auto-Scan is running.** Press **Esc** at any time to pause, then click **Resume** to continue or **Stop Now** to cancel immediately.
 5. **Or Add Discs Manually** — Instead of auto-scanning, you can click **Add Disc** to capture and store individual Drive Discs one at a time.
-6. **Export ZOD JSON** — Click **Export ZOD JSON** to write your scanned discs to `Scan_Results/export*.ZOD.json` and import that file into **Zenless Optimizer**.
+6. **Export ZOD JSON** — Click **Export ZOD JSON** to write your scanned discs to `Scan_Results/export*.ZOD.json`.
 
 > **Tip (`Auto-focus ZZZ window`):** Keep **Auto-focus ZZZ window** checked so Ch3rryScanner tracks and focuses the `ZenlessZoneZero` window automatically (works in windowed mode and multi-monitor setups). Uncheck it if you prefer to fall back to capturing your primary screen manually.
 
