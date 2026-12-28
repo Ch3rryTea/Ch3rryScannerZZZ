@@ -15,7 +15,7 @@ try {
     [xml]$props = Get-Content (Join-Path $repoRoot 'Directory.Build.props') -Raw
     $version = ($props.Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1)
     if ([string]::IsNullOrWhiteSpace($version)) {
-        $version = '1.1.0'
+        $version = '1.1.1'
     }
 
     Write-Host "=== Packaging Ch3rryScanner v$version ===" -ForegroundColor Cyan

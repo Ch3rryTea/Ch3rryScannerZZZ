@@ -42,7 +42,7 @@
 
 - **Not Running as Administrator (`Admin ✕` under `PRIVILEGES`):** Almost all issues—including clicks not registering while Zenless Zone Zero is focused and **Windows Smart App Control** blocking unsigned `ZzzScanner.Vision.dll`—happen when Ch3rryScanner is launched without elevation. Restart Ch3rryScanner as Administrator to fix them.
 - **Auto-Scan preparation fails (`[ERROR] Prepare Auto Scan failed: No valid Drive Disc card column streak was detected.`):** This can happen even when debug images and logs successfully capture the Drive Discs. Change the *Zenless Zone Zero* display settings to **1080p Windowed** mode, then run **Prepare Auto Scan** again.
-- **Starting at the very bottom of the inventory:** Starting Auto-Scan while scrolled all the way to the bottom of the Drive Disc list can cause unexpected upward scrolling (ZZZ snaps a slightly clipped top row into view on the first click). Start from the top or middle of the list, or scroll up slightly before clicking **Start Auto Scan**.
+- **Partially clipped top row:** Avoid starting Auto-Scan if a row at the top of the grid is partially cut off under the header—for example, when only the Lv. X labels are peeking out (this always happens when scrolled all the way to the bottom of the list). On the first click, ZZZ automatically snaps that clipped row fully into view, causing unexpected upward scrolling. Before clicking **Start Auto Scan**, scroll slightly so the first visible row is completely unobstructed.
 
 ## Building from Source
 
