@@ -111,7 +111,8 @@ internal sealed class Win32AutoScanCaptureAdapter : IAutoScanCaptureAdapter
         List<List<Point>> equalized = DiscGridDetector.EqualizeGrid(
             rawPoints,
             rowTolerance: gridArea.Height / 20,
-            colTolerance: gridArea.Width / 20);
+            colTolerance: gridArea.Width / 20,
+            trimTrailingEmptyBottomRow: true);
 
         return equalized
             .Select(row => (IReadOnlyList<GridPoint>)row.Select(p => new GridPoint(p.X, p.Y)).ToList())
