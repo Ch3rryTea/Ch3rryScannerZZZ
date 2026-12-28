@@ -16,6 +16,8 @@ public sealed class MainForm : Form
     private const int SidebarWidth = 320;
     private const int MaxLogCharacters = 64_000;
     private const int ForegroundSettleDelayMs = 180;
+    private const int MaxManualCaptureAttempts = 3;
+    private const int ManualCaptureRetryDelayMs = 200;
 
     // Bauhaus & Ulm School Design System Palette
     private static readonly Color CanvasPrimary = Color.FromArgb(255, 255, 255);
@@ -1594,50 +1596,94 @@ public sealed class MainForm : Form
     {
         cancellationToken.ThrowIfCancellationRequested();
         bool attached = _windowTracker.TryAttachGameProcess();
-        Rectangle captureBounds = Rectangle.Empty;
-        bool hasDirectBounds = false;
-
-        if (attached)
-        {
-            _windowTracker.BringGameToFront();
-            if (cancellationToken.WaitHandle.WaitOne(ForegroundSettleDelayMs))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-            }
-
-            hasDirectBounds = _windowTracker.TryGetGameBounds(out captureBounds);
-        }
-
-        using Bitmap rawFrame = hasDirectBounds
-            ? Win32ScreenCapture.CaptureRegion(captureBounds, screenDebugPath)
-            : Win32ScreenCapture.CapturePrimaryScreen(screenDebugPath);
-
-        if (attached)
-        {
-            GameWindowTracker.BringWindowToFront(formHandle);
-        }
-
-        var relativeGameRect = new Rectangle(0, 0, rawFrame.Width, rawFrame.Height);
-        Rectangle relativeDiscRect = DiscRegionDetector.FindDiscArea(rawFrame, relativeGameRect);
-
         Bitmap? cardBitmap = null;
+        Rectangle screenGameBounds = Rectangle.Empty;
+        Rectangle screenDiscBounds = Rectangle.Empty;
+
         try
         {
-            cardBitmap = new Bitmap(relativeDiscRect.Width, relativeDiscRect.Height);
-            using (var g = Graphics.FromImage(cardBitmap))
+            try
             {
-                g.DrawImage(rawFrame, 0, 0, relativeDiscRect, GraphicsUnit.Pixel);
+                if (attached)
+                {
+                    if (!_windowTracker.BringGameToFront())
+                    {
+                        if (cancellationToken.WaitHandle.WaitOne(ManualCaptureRetryDelayMs))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
+
+                        _ = _windowTracker.BringGameToFront();
+                    }
+
+                    if (cancellationToken.WaitHandle.WaitOne(ForegroundSettleDelayMs))
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                    }
+                }
+
+                for (int attempt = 1; attempt <= MaxManualCaptureAttempts; attempt++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+
+                    Rectangle captureBounds = Rectangle.Empty;
+                    bool hasDirectBounds = attached && _windowTracker.TryGetGameBounds(out captureBounds);
+
+                    using Bitmap rawFrame = hasDirectBounds
+                        ? Win32ScreenCapture.CaptureRegion(captureBounds, screenDebugPath)
+                        : Win32ScreenCapture.CapturePrimaryScreen(screenDebugPath);
+
+                    var relativeGameRect = new Rectangle(0, 0, rawFrame.Width, rawFrame.Height);
+                    Rectangle relativeDiscRect;
+                    try
+                    {
+                        relativeDiscRect = DiscRegionDetector.FindDiscArea(rawFrame, relativeGameRect);
+                    }
+                    catch (InvalidOperationException) when (attempt < MaxManualCaptureAttempts)
+                    {
+                        if (attached && _windowTracker.IsGameFocused() != true)
+                        {
+                            _ = _windowTracker.BringGameToFront();
+                        }
+
+                        if (cancellationToken.WaitHandle.WaitOne(ManualCaptureRetryDelayMs))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                        }
+
+                        continue;
+                    }
+
+                    cardBitmap = new Bitmap(relativeDiscRect.Width, relativeDiscRect.Height);
+                    using (var g = Graphics.FromImage(cardBitmap))
+                    {
+                        g.DrawImage(rawFrame, 0, 0, relativeDiscRect, GraphicsUnit.Pixel);
+                    }
+
+                    screenGameBounds = hasDirectBounds
+                        ? captureBounds
+                        : Win32ScreenCapture.GetPrimaryScreenBounds();
+
+                    screenDiscBounds = new Rectangle(
+                        screenGameBounds.X + relativeDiscRect.X,
+                        screenGameBounds.Y + relativeDiscRect.Y,
+                        relativeDiscRect.Width,
+                        relativeDiscRect.Height);
+                    break;
+                }
+            }
+            finally
+            {
+                if (attached && !cancellationToken.IsCancellationRequested)
+                {
+                    GameWindowTracker.BringWindowToFront(formHandle);
+                }
             }
 
-            Rectangle screenGameBounds = hasDirectBounds
-                ? captureBounds
-                : Win32ScreenCapture.GetPrimaryScreenBounds();
-
-            var screenDiscBounds = new Rectangle(
-                screenGameBounds.X + relativeDiscRect.X,
-                screenGameBounds.Y + relativeDiscRect.Y,
-                relativeDiscRect.Width,
-                relativeDiscRect.Height);
+            if (cardBitmap is null)
+            {
+                throw new InvalidOperationException("Could not detect a Drive Disc card in the game window.");
+            }
 
             DiscScanResult result = _pipeline.ScanDiscCard(cardBitmap, cancellationToken: cancellationToken);
             Bitmap completedBitmap = cardBitmap;
