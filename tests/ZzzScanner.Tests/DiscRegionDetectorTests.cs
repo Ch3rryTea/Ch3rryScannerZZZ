@@ -83,4 +83,32 @@ public sealed class DiscRegionDetectorTests
         Assert.InRange(detected.Top, 55, 65);
         Assert.InRange(detected.Height, 390, 425);
     }
+
+    [Fact]
+    public void FindDiscArea_NonGrayArtifactOnLeftmostEdgeColumn_FallsBackToInteriorColumn()
+    {
+        using var fullImage = new Bitmap(1000, 600, PixelFormat.Format32bppArgb);
+        using (var graphics = Graphics.FromImage(fullImage))
+        {
+            graphics.Clear(Color.FromArgb(20, 40, 80));
+
+            // Card in right half: x in [620..920] (width 300), y in [60..480] (height 420).
+            using var cardBodyBrush = new SolidBrush(Color.FromArgb(40, 40, 40));
+            graphics.FillRectangle(cardBodyBrush, 620, 60, 300, 420);
+            graphics.FillRectangle(Brushes.Black, 620, 60, 300, 100);
+            graphics.FillRectangle(Brushes.White, 630, 440, 280, 20);
+
+            // Simulate a 1px non-gray edge artifact right below the black header on the leftmost edge column
+            // (matches the real-world 600x78px "too flat" failure when leftmost shifts 1px).
+            using var tintedEdge = new SolidBrush(Color.FromArgb(245, 246, 247));
+            graphics.FillRectangle(tintedEdge, 620, 140, 2, 340);
+        }
+
+        Rectangle detected = DiscRegionDetector.FindDiscArea(fullImage, new Rectangle(0, 0, 1000, 600));
+
+        Assert.InRange(detected.Left, 615, 625);
+        Assert.InRange(detected.Width, 290, 305);
+        Assert.InRange(detected.Top, 55, 65);
+        Assert.InRange(detected.Height, 390, 425);
+    }
 }

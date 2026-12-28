@@ -196,14 +196,72 @@ public static class DiscRegionDetector
 
         int rightmost = streakLocation;
         int leftmost = streakLocation - width;
+        int discWidth = rightmost - leftmost;
 
-        int top = topEntirelyGrayRow > panelHeight / 2 ? 0 : topEntirelyGrayRow;
-        int verticalBlackStreak = 0;
+        int initialTop = topEntirelyGrayRow > panelHeight / 2 ? 0 : topEntirelyGrayRow;
         int topBlackHeightRequirement = Math.Max(5, width / 40);
+
+        ReadOnlySpan<int> candidateOffsets = [1, 2, 3, 4, 6];
+        CardDimensionValidation firstValidation = default;
+        bool hasFirstValidation = false;
+
+        foreach (int offset in candidateOffsets)
+        {
+            int sampleX = leftmost + offset;
+            if (sampleX >= rightmost)
+            {
+                break;
+            }
+
+            if (TryMeasureVerticalBounds(
+                    imgBytes,
+                    stride,
+                    panelHeight,
+                    leftmost,
+                    rightmost,
+                    sampleX,
+                    initialTop,
+                    topBlackHeightRequirement,
+                    out int top,
+                    out int bottom,
+                    out CardDimensionValidation validation))
+            {
+                return new Rectangle(searchArea.Left + leftmost, searchArea.Top + top, discWidth, bottom - top);
+            }
+
+            if (!hasFirstValidation)
+            {
+                firstValidation = validation;
+                hasFirstValidation = true;
+            }
+        }
+
+        throw new InvalidOperationException(
+            hasFirstValidation && !string.IsNullOrWhiteSpace(firstValidation.ErrorMessage)
+                ? firstValidation.ErrorMessage
+                : "No valid Drive Disc card vertical bounds were detected.");
+    }
+
+    private static bool TryMeasureVerticalBounds(
+        byte[] imgBytes,
+        int stride,
+        int panelHeight,
+        int leftmost,
+        int rightmost,
+        int sampleX,
+        int initialTop,
+        int topBlackHeightRequirement,
+        out int top,
+        out int bottom,
+        out CardDimensionValidation validation)
+    {
+        const int pixelSize = 4;
+        top = initialTop;
+        int verticalBlackStreak = 0;
 
         for (int y = top; y < panelHeight - 1; y++)
         {
-            ReadOnlySpan<byte> pixel = imgBytes.AsSpan((y * stride) + ((leftmost + 1) * pixelSize), pixelSize);
+            ReadOnlySpan<byte> pixel = imgBytes.AsSpan((y * stride) + (sampleX * pixelSize), pixelSize);
             if (PixelColorRules.IsPerfectBlack(pixel))
             {
                 verticalBlackStreak++;
@@ -225,7 +283,7 @@ public static class DiscRegionDetector
 
         for (int y = top; y < panelHeight; y++)
         {
-            ReadOnlySpan<byte> pixel = imgBytes.AsSpan((y * stride) + ((leftmost + 1) * pixelSize), pixelSize);
+            ReadOnlySpan<byte> pixel = imgBytes.AsSpan((y * stride) + (sampleX * pixelSize), pixelSize);
             if (PixelColorRules.IsAnyGray(pixel))
             {
                 verticalGrayStreak++;
@@ -241,7 +299,7 @@ public static class DiscRegionDetector
             }
         }
 
-        int bottom = prelimBottom;
+        bottom = prelimBottom;
         for (int y = prelimBottom; y > top; y--)
         {
             bool found = false;
@@ -265,13 +323,7 @@ public static class DiscRegionDetector
 
         int height = bottom - top;
         int discWidth = rightmost - leftmost;
-
-        CardDimensionValidation validation = ValidateCardDimensions(discWidth, height, panelHeight);
-        if (!validation.IsValid)
-        {
-            throw new InvalidOperationException(validation.ErrorMessage);
-        }
-
-        return new Rectangle(searchArea.Left + leftmost, searchArea.Top + top, discWidth, height);
+        validation = ValidateCardDimensions(discWidth, height, panelHeight);
+        return validation.IsValid;
     }
 }
