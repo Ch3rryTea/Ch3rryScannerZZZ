@@ -108,7 +108,7 @@ internal static class Program
     private static string GetAppVersion()
     {
         Version? version = Assembly.GetExecutingAssembly().GetName().Version;
-        return version is not null ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}" : "1.0.0";
+        return version is not null ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}" : "1.1.0";
     }
 
     private static void ShowStartupError(string heading, string details) =>
