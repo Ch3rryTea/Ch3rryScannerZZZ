@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 
 namespace ZzzScanner.Core;
@@ -38,13 +37,6 @@ public static class VersionComparer
 public sealed record UpdateCheckOptions(
     string CurrentProgramVersion,
     string CurrentDataVersion,
-    bool CheckProgramUpdates,
-    bool CheckDataUpdates,
-    bool IsManual,
-    string IgnoredProgramVersion = "",
-    string IgnoredDataVersion = "",
-    string LastUpdateCheckDate = "",
-    DateOnly? TodayUtc = null,
     Uri? ReleasesApiUri = null,
     Uri? DataFileUri = null);
 
@@ -53,8 +45,6 @@ public sealed record ProgramUpdateInfo(string TagName, string ReleaseNotes, Uri 
 public sealed record DataUpdateInfo(string DataVersion, string RawJson);
 
 public sealed record UpdateCheckResult(
-    bool SkippedByDailyThrottle,
-    string CheckedDateUtc,
     ProgramUpdateInfo? ProgramUpdate,
     DataUpdateInfo? DataUpdate,
     IReadOnlyList<string> Warnings)
@@ -97,47 +87,22 @@ public sealed class GitHubUpdateChecker
     {
         ArgumentNullException.ThrowIfNull(options);
 
-        DateOnly today = options.TodayUtc ?? DateOnly.FromDateTime(DateTime.UtcNow);
-        string todayString = today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-        if (!options.IsManual &&
-            string.Equals(todayString, options.LastUpdateCheckDate, StringComparison.Ordinal))
-        {
-            return new UpdateCheckResult(
-                SkippedByDailyThrottle: true,
-                CheckedDateUtc: todayString,
-                ProgramUpdate: null,
-                DataUpdate: null,
-                Warnings: []);
-        }
-
         var warnings = new List<string>();
-        ProgramUpdateInfo? programUpdate = null;
-        DataUpdateInfo? dataUpdate = null;
+        Uri releasesUri = options.ReleasesApiUri ?? DefaultReleasesApiUri;
+        ProgramUpdateInfo? programUpdate = await CheckProgramReleaseAsync(
+            releasesUri,
+            options,
+            warnings,
+            cancellationToken).ConfigureAwait(false);
 
-        if (options.IsManual || options.CheckProgramUpdates)
-        {
-            Uri releasesUri = options.ReleasesApiUri ?? DefaultReleasesApiUri;
-            programUpdate = await CheckProgramReleaseAsync(
-                releasesUri,
-                options,
-                warnings,
-                cancellationToken).ConfigureAwait(false);
-        }
-
-        if (options.IsManual || options.CheckDataUpdates)
-        {
-            Uri dataUri = options.DataFileUri ?? DefaultDataFileUri;
-            dataUpdate = await CheckDataFileAsync(
-                dataUri,
-                options,
-                warnings,
-                cancellationToken).ConfigureAwait(false);
-        }
+        Uri dataUri = options.DataFileUri ?? DefaultDataFileUri;
+        DataUpdateInfo? dataUpdate = await CheckDataFileAsync(
+            dataUri,
+            options,
+            warnings,
+            cancellationToken).ConfigureAwait(false);
 
         return new UpdateCheckResult(
-            SkippedByDailyThrottle: false,
-            CheckedDateUtc: todayString,
             ProgramUpdate: programUpdate,
             DataUpdate: dataUpdate,
             Warnings: warnings);
@@ -193,12 +158,6 @@ public sealed class GitHubUpdateChecker
 
                 if (string.IsNullOrWhiteSpace(tagName) ||
                     !VersionComparer.IsNewerVersion(tagName, options.CurrentProgramVersion))
-                {
-                    return null;
-                }
-
-                if (!options.IsManual &&
-                    string.Equals(tagName, options.IgnoredProgramVersion, StringComparison.OrdinalIgnoreCase))
                 {
                     return null;
                 }
@@ -260,12 +219,6 @@ public sealed class GitHubUpdateChecker
 
             if (string.IsNullOrWhiteSpace(remoteDataVersion) ||
                 !VersionComparer.IsNewerVersion(remoteDataVersion, options.CurrentDataVersion))
-            {
-                return null;
-            }
-
-            if (!options.IsManual &&
-                string.Equals(remoteDataVersion, options.IgnoredDataVersion, StringComparison.OrdinalIgnoreCase))
             {
                 return null;
             }

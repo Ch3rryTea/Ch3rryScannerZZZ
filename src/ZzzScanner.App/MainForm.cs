@@ -13,8 +13,55 @@ namespace ZzzScanner.App;
 public sealed class MainForm : Form
 {
     private const int PauseAutoHotkeyId = 2;
-    private const int SidebarContentWidth = 296;
+    private const int SidebarWidth = 320;
     private const int MaxLogCharacters = 64_000;
+    private const int ForegroundSettleDelayMs = 180;
+
+    // Bauhaus & Ulm School Design System Palette
+    private static readonly Color CanvasPrimary = Color.FromArgb(255, 255, 255);
+    private static readonly Color InstrumentSidebar = Color.FromArgb(245, 246, 247);
+    private static readonly Color LogSurface = Color.FromArgb(248, 249, 250);
+    private static readonly Color PreviewStage = Color.FromArgb(17, 19, 21);
+    private static readonly Color InkPrimary = Color.FromArgb(17, 19, 21);
+    private static readonly Color InkBody = Color.FromArgb(44, 48, 53);
+    private static readonly Color InkMuted = Color.FromArgb(82, 88, 96);
+    private static readonly Color StructuralHairline = Color.FromArgb(216, 220, 224);
+    private static readonly Color ActiveBorder = Color.FromArgb(184, 191, 199);
+    private static readonly Color ResetBorder = Color.FromArgb(197, 203, 211);
+
+    private static readonly Color PrimaryCobalt = Color.FromArgb(0, 80, 179);
+    private static readonly Color PrimaryCobaltHover = Color.FromArgb(0, 61, 138);
+    private static readonly Color PrimaryCobaltDown = Color.FromArgb(0, 46, 107);
+    private static readonly Color PrimaryCobaltDisabledBg = Color.FromArgb(220, 227, 236);
+    private static readonly Color PrimaryCobaltDisabledFg = Color.FromArgb(123, 136, 152);
+
+    private static readonly Color TerminalCharcoal = Color.FromArgb(24, 26, 28);
+    private static readonly Color TerminalCharcoalHover = Color.FromArgb(46, 50, 54);
+    private static readonly Color TerminalCharcoalDown = Color.FromArgb(11, 12, 13);
+    private static readonly Color TerminalCharcoalDisabledBg = Color.FromArgb(230, 232, 235);
+
+    private static readonly Color SignalRed = Color.FromArgb(179, 38, 30);
+    private static readonly Color SignalRedHover = Color.FromArgb(143, 29, 22);
+    private static readonly Color SignalRedDown = Color.FromArgb(115, 22, 17);
+    private static readonly Color ClearBorder = Color.FromArgb(217, 163, 160);
+    private static readonly Color ClearHoverBg = Color.FromArgb(253, 242, 242);
+    private static readonly Color ClearDownBg = Color.FromArgb(249, 223, 223);
+
+    private static readonly Color SecondaryHover = Color.FromArgb(238, 241, 245);
+    private static readonly Color SecondaryDown = Color.FromArgb(226, 230, 236);
+    private static readonly Color DisabledSurface = Color.FromArgb(236, 238, 240);
+    private static readonly Color DisabledText = Color.FromArgb(140, 147, 157);
+
+    private static readonly Color StatusGreen = Color.FromArgb(22, 101, 52);
+    private static readonly Color StatusOchre = Color.FromArgb(138, 83, 0);
+    private static readonly Color StatusStripIdleBg = Color.FromArgb(233, 236, 239);
+    private static readonly Color StatusStripActiveBg = Color.FromArgb(230, 239, 250);
+    private static readonly Color StatusStripPausedBg = Color.FromArgb(254, 243, 199);
+    private static readonly Color StatusStripErrorBg = Color.FromArgb(253, 242, 242);
+
+    private static readonly Color AdminBannerBg = Color.FromArgb(253, 242, 242);
+    private static readonly Color AdminBannerBorder = Color.FromArgb(229, 180, 177);
+    private static readonly Color AdminBannerBody = Color.FromArgb(127, 29, 29);
 
     private readonly DiscCatalog _catalog;
     private readonly DiscOcrPipeline _pipeline;
@@ -28,10 +75,19 @@ public sealed class MainForm : Form
     private readonly string _resultsDirectory;
     private readonly string _debugImagesDirectory;
     private readonly List<Disc> _scannedDiscs = [];
-    private readonly ToolTip _toolTip = new();
     private readonly Icon? _appIcon;
-    private readonly Font _boldFont;
+
+    private readonly Font _baseFont;
+    private readonly Font _sectionFont;
+    private readonly Font _counterFont;
+    private readonly Font _privilegeFont;
+    private readonly Font _buttonBoldFont;
+    private readonly Font _buttonCompactBoldFont;
+    private readonly Font _buttonRegularFont;
+    private readonly Font _statusBoldFont;
+    private readonly Font _statusRegularFont;
     private readonly Font _monoFont;
+    private readonly Font _monoSmallFont;
 
     private readonly Button _prepareAutoButton;
     private readonly Button _startAutoButton;
@@ -46,11 +102,12 @@ public sealed class MainForm : Form
     private readonly NumericUpDown _scrollWaitInput;
     private readonly NumericUpDown _recheckWaitInput;
     private readonly CheckBox _saveDebugImagesCheck;
-    private readonly CheckBox _processHandleCheck;
-    private readonly CheckBox _checkVersionUpdatesCheck;
-    private readonly CheckBox _checkDataUpdatesCheck;
     private readonly Label _storedCountLabel;
+    private readonly Panel _statusStripPanel;
+    private readonly Panel _statusAccentBar;
     private readonly Label _autoStatusLabel;
+    private readonly Label _autoMetricsLabel;
+    private readonly Label _previewMetaLabel;
     private readonly PictureBox _previewBox;
     private readonly TextBox _logTextBox;
 
@@ -66,16 +123,13 @@ public sealed class MainForm : Form
     private Rectangle _savedScreenDiscArea = Rectangle.Empty;
     private bool _isAutoScanPrepared;
     private bool _isManualCaptureInProgress;
-    private const int ForegroundSettleDelayMs = 180;
+    private bool _processHandleInteractions = true;
 
     private bool _isClosingAfterDrain;
     private bool _allowCloseAfterDrain;
     private bool _isDisposed;
     private int _lastFailedScanCount;
     private bool _rememberSettings = true;
-    private string _ignoredDataVersion = string.Empty;
-    private string _ignoredProgramVersion = string.Empty;
-    private string _lastUpdateCheckDate = string.Empty;
 
     public MainForm(
         DiscCatalog catalog,
@@ -116,6 +170,23 @@ public sealed class MainForm : Form
         _resultsDirectory = resultsDirectory;
         _debugImagesDirectory = debugImagesDirectory;
 
+        _baseFont = new Font("Segoe UI", 9f, FontStyle.Regular);
+        _sectionFont = new Font("Segoe UI Semibold", 8f, FontStyle.Regular);
+        _counterFont = new Font("Segoe UI", 22f, FontStyle.Bold);
+        _privilegeFont = new Font("Segoe UI", 13f, FontStyle.Bold);
+        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular);
+        _buttonCompactBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
+        _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
+        _statusBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
+        _statusRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
+        _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
+        _monoSmallFont = new Font("Consolas", 8.5f, FontStyle.Regular);
+
+        AutoScaleDimensions = new SizeF(96f, 96f);
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Font = _baseFont;
+        BackColor = CanvasPrimary;
+        ForeColor = InkPrimary;
         Text = $"Ch3rryScanner V{_appVersion} — Data V{_catalog.DataVersion}";
         _appIcon = LoadAppIcon();
         if (_appIcon is not null)
@@ -123,150 +194,206 @@ public sealed class MainForm : Form
             Icon = _appIcon;
         }
 
-        _boldFont = new Font(Font, FontStyle.Bold);
-        _monoFont = new Font("Consolas", 9.5f);
-
-        Size = new Size(920, 630);
-        MinimumSize = new Size(840, 600);
+        ClientSize = new Size(960, 640);
+        MinimumSize = new Size(860, 660);
         StartPosition = FormStartPosition.CenterScreen;
 
-        var rootLayout = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            ColumnCount = 2,
-            RowCount = 1,
-            Padding = new Padding(8),
-        };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 326));
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-
-        var leftPanel = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoScroll = true,
-            Padding = new Padding(0),
-        };
-
         bool isAdmin = GameWindowTracker.IsAdministrator();
+
+        // Root outer container: Row 0 = conditional non-admin strip, Row 1 = 2-column workspace
+        var outerLayout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            BackColor = CanvasPrimary,
+        };
+        outerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        outerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        outerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
         if (!isAdmin)
         {
-            var adminWarningBanner = new Label
-            {
-                Text = "Warning: Not running as Administrator. Game capture, hotkeys, and auto-scan will not work properly. Restart as Administrator.",
-                AutoSize = true,
-                MaximumSize = new Size(SidebarContentWidth, 0),
-                BackColor = Color.FromArgb(255, 243, 205),
-                ForeColor = Color.FromArgb(133, 100, 4),
-                BorderStyle = BorderStyle.FixedSingle,
-                Padding = new Padding(6, 5, 6, 5),
-                Margin = new Padding(0, 0, 0, 6),
-            };
-            leftPanel.Controls.Add(adminWarningBanner);
+            outerLayout.Controls.Add(BuildAdminWarningBanner(), 0, 0);
         }
 
-        var headerRow = new FlowLayoutPanel
+        var workspaceLayout = new TableLayoutPanel
         {
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Margin = new Padding(0, 0, 0, 2),
+            Dock = DockStyle.Fill,
+            ColumnCount = 3,
+            RowCount = 1,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+            BackColor = CanvasPrimary,
+        };
+        workspaceLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, SidebarWidth));
+        workspaceLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
+        workspaceLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        workspaceLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var columnHairline = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = StructuralHairline,
+            Margin = Padding.Empty,
         };
 
-        var adminStatusLabel = new Label
-        {
-            Text = isAdmin ? "Admin: OK" : "Admin: Required",
-            AutoSize = true,
-            Font = _boldFont,
-            ForeColor = isAdmin ? Color.DarkGreen : Color.Firebrick,
-            Margin = new Padding(0, 0, 6, 0),
-        };
-
+        // --- Telemetry & Status controls ---
         _storedCountLabel = new Label
         {
+            Text = "0",
             AutoSize = true,
-            Font = _boldFont,
-            Margin = new Padding(0),
+            Font = _counterFont,
+            ForeColor = InkPrimary,
+            Margin = new Padding(0, 2, 0, 0),
         };
 
-        headerRow.Controls.Add(adminStatusLabel);
-        headerRow.Controls.Add(_storedCountLabel);
+        _statusStripPanel = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(0, 28),
+            BackColor = StatusStripIdleBg,
+            Margin = new Padding(0, 6, 0, 0),
+            Padding = Padding.Empty,
+        };
+
+        _statusAccentBar = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 3,
+            BackColor = DisabledText,
+            Margin = Padding.Empty,
+        };
+
+        var statusTextStack = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            Padding = new Padding(8, 5, 8, 5),
+            Margin = Padding.Empty,
+            BackColor = Color.Transparent,
+        };
+        statusTextStack.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        statusTextStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        statusTextStack.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         _autoStatusLabel = new Label
         {
             AutoSize = true,
             Text = "Auto-Scan: Not prepared",
-            Margin = new Padding(0, 0, 0, 6),
+            Font = _statusRegularFont,
+            ForeColor = InkMuted,
+            Margin = Padding.Empty,
         };
 
-        _prepareAutoButton = CreateActionButton("Prepare Auto Scan", OnPrepareAutoClick);
-        _startAutoButton = CreateActionButton("Start Auto Scan", OnStartAutoClick);
+        _autoMetricsLabel = new Label
+        {
+            AutoSize = true,
+            Text = string.Empty,
+            Font = _monoSmallFont,
+            ForeColor = InkPrimary,
+            Margin = new Padding(0, 2, 0, 0),
+            Visible = false,
+        };
+
+        statusTextStack.Controls.Add(_autoStatusLabel, 0, 0);
+        statusTextStack.Controls.Add(_autoMetricsLabel, 0, 1);
+        _statusStripPanel.Controls.Add(statusTextStack);
+        _statusStripPanel.Controls.Add(_statusAccentBar);
+
+        // --- Action buttons ---
+        _prepareAutoButton = CreateStyledButton("Prepare Auto Scan", ButtonStyleKind.SecondaryDark, 32, OnPrepareAutoClick);
+        _startAutoButton = CreateStyledButton("Start Auto Scan", ButtonStyleKind.PrimaryCobalt, 36, OnStartAutoClick);
         _startAutoButton.Enabled = false;
 
-        _pauseResumeButton = CreateCompactButton("Pause (Esc)", OnPauseResumeClick);
+        _pauseResumeButton = CreateStyledButton("Pause (Esc)", ButtonStyleKind.PauseActive, 30, OnPauseResumeClick);
         _pauseResumeButton.Enabled = false;
-        _stopHardButton = CreateCompactButton("Stop Now", OnStopHardClick);
+        _stopHardButton = CreateStyledButton("Stop Now", ButtonStyleKind.StopDestructive, 30, OnStopHardClick);
         _stopHardButton.Enabled = false;
-        TableLayoutPanel autoControlRow = CreateButtonPairRow(_pauseResumeButton, _stopHardButton);
 
-        _addDiscButton = CreateActionButton("Add Disc", OnAddDiscClick);
-        _clearButton = CreateActionButton("Clear Scanned Discs", OnClearClick);
-        _exportZodButton = CreateActionButton("Export ZOD JSON", OnExportZodClick);
+        _addDiscButton = CreateStyledButton("Add Disc", ButtonStyleKind.SecondaryNeutral, 32, OnAddDiscClick);
+        _clearButton = CreateStyledButton("Clear Discs", ButtonStyleKind.ClearDestructive, 32, OnClearClick);
+        _exportZodButton = CreateStyledButton("Export ZOD JSON", ButtonStyleKind.TerminalCharcoal, 34, OnExportZodClick);
 
-        _clickWaitInput = new NumericUpDown { Minimum = 20, Maximum = 5000, Increment = 25, Width = 84, Anchor = AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) };
-        _scrollWaitInput = new NumericUpDown { Minimum = 50, Maximum = 10000, Increment = 50, Width = 84, Anchor = AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) };
-        _recheckWaitInput = new NumericUpDown { Minimum = 50, Maximum = 5000, Increment = 25, Width = 84, Anchor = AnchorStyles.Right, Margin = new Padding(0, 2, 0, 2) };
+        _clickWaitInput = CreateTimingInput(20, 5000, 25);
+        _scrollWaitInput = CreateTimingInput(50, 10000, 50);
+        _recheckWaitInput = CreateTimingInput(50, 5000, 25);
 
-        GroupBox timingGroup = BuildTimingGroup();
+        _saveDebugImagesCheck = new CheckBox
+        {
+            Text = "Save debug images",
+            AutoSize = true,
+            Font = _baseFont,
+            ForeColor = InkBody,
+            BackColor = InstrumentSidebar,
+            Margin = new Padding(0, 6, 0, 0),
+        };
 
-        _saveDebugImagesCheck = new CheckBox { Text = "Save debug images", AutoSize = true, Margin = new Padding(0, 1, 0, 1) };
-        _processHandleCheck = new CheckBox { Text = "Auto-focus ZZZ window", AutoSize = true, Margin = new Padding(0, 1, 0, 1) };
-        _processHandleCheck.CheckedChanged += (_, _) => _windowTracker.Enabled = _processHandleCheck.Checked;
-        _toolTip.SetToolTip(
-            _processHandleCheck,
-            "Checked: tracks and focuses the ZenlessZoneZero window automatically (works in windowed mode and multi-monitor setups). " +
-            "Unchecked: falls back to capturing the primary screen manually.");
-        _checkVersionUpdatesCheck = new CheckBox { Text = "Check for app updates on startup", AutoSize = true, Margin = new Padding(0, 1, 0, 1) };
-        _checkDataUpdatesCheck = new CheckBox { Text = "Check for game data updates", AutoSize = true, Margin = new Padding(0, 1, 0, 1) };
+        _checkUpdatesButton = CreateStyledButton("Check for Updates", ButtonStyleKind.SecondaryNeutral, 30, OnCheckUpdatesClick);
+        _resetSettingsButton = CreateStyledButton("Reset Settings", ButtonStyleKind.UtilityMuted, 30, OnResetSettingsClick);
 
-        GroupBox optionsGroup = BuildOptionsGroup();
+        // --- Left Sidebar TableLayoutPanel (zero scrollbar, flex spacer pins footer) ---
+        var sidebarTable = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 6,
+            BackColor = InstrumentSidebar,
+            Padding = new Padding(16, 10, 16, 10),
+            Margin = Padding.Empty,
+        };
+        sidebarTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R0: Telemetry + Status
+        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R1: Auto-Scan
+        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R2: Manual & Export
+        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R3: Timing & Debug
+        sidebarTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // R4: Flex Spacer
+        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R5: Bottom Utility Footer
 
-        _checkUpdatesButton = CreateCompactButton("Check for Updates", OnCheckUpdatesClick);
-        _resetSettingsButton = CreateCompactButton("Reset Settings", OnResetSettingsClick);
-        TableLayoutPanel maintenanceRow = CreateButtonPairRow(_checkUpdatesButton, _resetSettingsButton);
-        maintenanceRow.Margin = new Padding(0, 4, 0, 0);
+        sidebarTable.Controls.Add(BuildTelemetryZone(isAdmin), 0, 0);
+        sidebarTable.Controls.Add(BuildAutoScanZone(), 0, 1);
+        sidebarTable.Controls.Add(BuildManualExportZone(), 0, 2);
+        sidebarTable.Controls.Add(BuildTimingZone(), 0, 3);
+        sidebarTable.Controls.Add(BuildFooterZone(), 0, 5);
 
-        leftPanel.Controls.Add(headerRow);
-        leftPanel.Controls.Add(_autoStatusLabel);
-        leftPanel.Controls.Add(_prepareAutoButton);
-        leftPanel.Controls.Add(_startAutoButton);
-        leftPanel.Controls.Add(autoControlRow);
-        leftPanel.Controls.Add(CreateSectionDivider());
-        leftPanel.Controls.Add(_addDiscButton);
-        leftPanel.Controls.Add(_clearButton);
-        leftPanel.Controls.Add(CreateSectionDivider());
-        leftPanel.Controls.Add(_exportZodButton);
-        leftPanel.Controls.Add(timingGroup);
-        leftPanel.Controls.Add(optionsGroup);
-        leftPanel.Controls.Add(maintenanceRow);
-
+        // --- Right Workspace TableLayoutPanel (56% preview / 44% activity log) ---
         var rightLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
             RowCount = 2,
+            BackColor = CanvasPrimary,
+            Padding = new Padding(16, 10, 16, 12),
+            Margin = Padding.Empty,
         };
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 58));
-        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 42));
+        rightLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 56));
+        rightLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 44));
+
+        _previewMetaLabel = new Label
+        {
+            Text = "IDLE",
+            AutoSize = true,
+            Font = _monoSmallFont,
+            ForeColor = InkMuted,
+            Anchor = AnchorStyles.Right | AnchorStyles.Bottom,
+            Margin = Padding.Empty,
+        };
 
         _previewBox = new PictureBox
         {
             Dock = DockStyle.Fill,
-            BorderStyle = BorderStyle.FixedSingle,
+            BorderStyle = BorderStyle.None,
             SizeMode = PictureBoxSizeMode.Zoom,
-            BackColor = Color.FromArgb(24, 24, 24),
+            BackColor = PreviewStage,
+            Margin = Padding.Empty,
         };
 
         _logTextBox = new TextBox
@@ -274,16 +401,23 @@ public sealed class MainForm : Form
             Dock = DockStyle.Fill,
             Multiline = true,
             ReadOnly = true,
+            BorderStyle = BorderStyle.None,
             ScrollBars = ScrollBars.Vertical,
+            BackColor = LogSurface,
+            ForeColor = InkPrimary,
             Font = _monoFont,
+            Margin = Padding.Empty,
         };
 
-        rightLayout.Controls.Add(_previewBox, 0, 0);
-        rightLayout.Controls.Add(_logTextBox, 0, 1);
+        rightLayout.Controls.Add(BuildPreviewZone(), 0, 0);
+        rightLayout.Controls.Add(BuildActivityLogZone(), 0, 1);
 
-        rootLayout.Controls.Add(leftPanel, 0, 0);
-        rootLayout.Controls.Add(rightLayout, 1, 0);
-        Controls.Add(rootLayout);
+        workspaceLayout.Controls.Add(sidebarTable, 0, 0);
+        workspaceLayout.Controls.Add(columnHairline, 1, 0);
+        workspaceLayout.Controls.Add(rightLayout, 2, 0);
+
+        outerLayout.Controls.Add(workspaceLayout, 0, 1);
+        Controls.Add(outerLayout);
 
         ApplySettings(initialSettings.Settings);
         UpdateStoredCountAndButtons();
@@ -298,6 +432,18 @@ public sealed class MainForm : Form
         Shown += OnFormShown;
         Activated += OnFormActivated;
         FormClosing += OnFormClosing;
+    }
+
+    private enum ButtonStyleKind
+    {
+        PrimaryCobalt,
+        TerminalCharcoal,
+        SecondaryDark,
+        SecondaryNeutral,
+        UtilityMuted,
+        PauseActive,
+        StopDestructive,
+        ClearDestructive,
     }
 
     protected override void WndProc(ref Message m)
@@ -364,16 +510,549 @@ public sealed class MainForm : Form
             _activeCoordinator?.RequestHardStop();
             _pauseAutoHotkey?.Dispose();
             _shutdownCts.Dispose();
-            _toolTip.Dispose();
             _appIcon?.Dispose();
-            _boldFont.Dispose();
+            _baseFont.Dispose();
+            _sectionFont.Dispose();
+            _counterFont.Dispose();
+            _privilegeFont.Dispose();
+            _buttonBoldFont.Dispose();
+            _buttonCompactBoldFont.Dispose();
+            _buttonRegularFont.Dispose();
+            _statusBoldFont.Dispose();
+            _statusRegularFont.Dispose();
             _monoFont.Dispose();
+            _monoSmallFont.Dispose();
             Image? preview = _previewBox.Image;
             _previewBox.Image = null;
             preview?.Dispose();
         }
 
         base.Dispose(disposing);
+    }
+
+    private Panel BuildAdminWarningBanner()
+    {
+        var banner = new Panel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(0, 32),
+            BackColor = AdminBannerBg,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+
+        var leftAccent = new Panel
+        {
+            Dock = DockStyle.Left,
+            Width = 4,
+            BackColor = SignalRed,
+            Margin = Padding.Empty,
+        };
+
+        var bottomRule = new Panel
+        {
+            Dock = DockStyle.Bottom,
+            Height = 1,
+            BackColor = AdminBannerBorder,
+            Margin = Padding.Empty,
+        };
+
+        var textFlow = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            FlowDirection = FlowDirection.LeftToRight,
+            WrapContents = true,
+            Padding = new Padding(12, 6, 12, 6),
+            Margin = Padding.Empty,
+            BackColor = AdminBannerBg,
+        };
+
+        var titleLabel = new Label
+        {
+            Text = "Administrator privileges required",
+            AutoSize = true,
+            Font = _statusBoldFont,
+            ForeColor = SignalRedHover,
+            Margin = new Padding(0, 0, 4, 0),
+        };
+
+        var detailLabel = new Label
+        {
+            Text = "— Game capture, Esc hotkey, and auto-scan will not work properly. Restart as Administrator.",
+            AutoSize = true,
+            Font = _baseFont,
+            ForeColor = AdminBannerBody,
+            Margin = Padding.Empty,
+        };
+
+        textFlow.Controls.Add(titleLabel);
+        textFlow.Controls.Add(detailLabel);
+        banner.Controls.Add(textFlow);
+        banner.Controls.Add(leftAccent);
+        banner.Controls.Add(bottomRule);
+        return banner;
+    }
+
+    private TableLayoutPanel BuildTelemetryZone(bool isAdmin)
+    {
+        var zone = CreateSidebarZonePanel(3);
+
+        // Symmetrical 2-cell telemetry matrix separated by 1px vertical hairline
+        var matrix = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = InstrumentSidebar,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        matrix.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        matrix.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 1));
+        matrix.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        matrix.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+
+        var discsCell = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = InstrumentSidebar,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        discsCell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        discsCell.Controls.Add(CreateSectionHeader("STORED DISCS", bottomMargin: 0), 0, 0);
+        discsCell.Controls.Add(_storedCountLabel, 0, 1);
+
+        var verticalRule = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = StructuralHairline,
+            Margin = new Padding(0, 2, 0, 2),
+        };
+
+        var privilegeCell = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = InstrumentSidebar,
+            Margin = Padding.Empty,
+            Padding = new Padding(12, 0, 0, 0),
+        };
+        privilegeCell.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        privilegeCell.Controls.Add(CreateSectionHeader("PRIVILEGES", bottomMargin: 0), 0, 0);
+        privilegeCell.Controls.Add(new Label
+        {
+            Text = isAdmin ? "Admin \u2713" : "Admin \u2715",
+            AutoSize = true,
+            Font = _privilegeFont,
+            ForeColor = isAdmin ? StatusGreen : SignalRed,
+            Margin = new Padding(0, 8, 0, 0),
+        }, 0, 1);
+
+        matrix.Controls.Add(discsCell, 0, 0);
+        matrix.Controls.Add(verticalRule, 1, 0);
+        matrix.Controls.Add(privilegeCell, 2, 0);
+
+        zone.Controls.Add(matrix, 0, 0);
+        zone.Controls.Add(_statusStripPanel, 0, 1);
+        zone.Controls.Add(CreateHairlineDivider(topMargin: 8, bottomMargin: 8), 0, 2);
+        return zone;
+    }
+
+    private TableLayoutPanel BuildAutoScanZone()
+    {
+        var zone = CreateSidebarZonePanel(5);
+        _prepareAutoButton.Margin = new Padding(0, 0, 0, 6);
+        _startAutoButton.Margin = new Padding(0, 0, 0, 6);
+
+        TableLayoutPanel pairRow = CreateButtonPairRow(_pauseResumeButton, _stopHardButton, 30);
+
+        zone.Controls.Add(CreateSectionHeader("AUTO-SCAN", bottomMargin: 6), 0, 0);
+        zone.Controls.Add(_prepareAutoButton, 0, 1);
+        zone.Controls.Add(_startAutoButton, 0, 2);
+        zone.Controls.Add(pairRow, 0, 3);
+        zone.Controls.Add(CreateHairlineDivider(topMargin: 8, bottomMargin: 8), 0, 4);
+        return zone;
+    }
+
+    private TableLayoutPanel BuildManualExportZone()
+    {
+        var zone = CreateSidebarZonePanel(4);
+        TableLayoutPanel pairRow = CreateButtonPairRow(_addDiscButton, _clearButton, 32);
+        pairRow.Margin = new Padding(0, 0, 0, 6);
+        _exportZodButton.Margin = Padding.Empty;
+
+        zone.Controls.Add(CreateSectionHeader("MANUAL & EXPORT", bottomMargin: 6), 0, 0);
+        zone.Controls.Add(pairRow, 0, 1);
+        zone.Controls.Add(_exportZodButton, 0, 2);
+        zone.Controls.Add(CreateHairlineDivider(topMargin: 8, bottomMargin: 8), 0, 3);
+        return zone;
+    }
+
+    private TableLayoutPanel BuildTimingZone()
+    {
+        var zone = CreateSidebarZonePanel(3);
+
+        var timingTable = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 3,
+            BackColor = InstrumentSidebar,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        timingTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        timingTable.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 84));
+
+        AddTimingRow(timingTable, 0, "Click wait", _clickWaitInput);
+        AddTimingRow(timingTable, 1, "Scroll wait", _scrollWaitInput);
+        AddTimingRow(timingTable, 2, "Fade recheck", _recheckWaitInput);
+
+        zone.Controls.Add(CreateSectionHeader("TIMING (MS)", bottomMargin: 4), 0, 0);
+        zone.Controls.Add(timingTable, 0, 1);
+        zone.Controls.Add(_saveDebugImagesCheck, 0, 2);
+        return zone;
+    }
+
+    private void AddTimingRow(TableLayoutPanel table, int rowIndex, string labelText, NumericUpDown input)
+    {
+        table.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        var label = new Label
+        {
+            Text = labelText,
+            AutoSize = true,
+            Font = _baseFont,
+            ForeColor = InkBody,
+            Anchor = AnchorStyles.Left,
+            Margin = new Padding(0, 3, 8, 3),
+        };
+        table.Controls.Add(label, 0, rowIndex);
+        table.Controls.Add(input, 1, rowIndex);
+    }
+
+    private TableLayoutPanel BuildFooterZone()
+    {
+        var zone = CreateSidebarZonePanel(2);
+        TableLayoutPanel pairRow = CreateButtonPairRow(_checkUpdatesButton, _resetSettingsButton, 30);
+
+        zone.Controls.Add(CreateHairlineDivider(topMargin: 4, bottomMargin: 8), 0, 0);
+        zone.Controls.Add(pairRow, 0, 1);
+        return zone;
+    }
+
+    private TableLayoutPanel BuildPreviewZone()
+    {
+        var zone = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = CanvasPrimary,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        zone.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        zone.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        zone.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var headerBar = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 2,
+            RowCount = 1,
+            BackColor = CanvasPrimary,
+            Margin = new Padding(0, 0, 0, 4),
+            Padding = Padding.Empty,
+        };
+        headerBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 60));
+        headerBar.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 40));
+        headerBar.Controls.Add(CreateSectionHeader("DISC CAPTURE PREVIEW", bottomMargin: 0), 0, 0);
+        headerBar.Controls.Add(_previewMetaLabel, 1, 0);
+
+        var stagePanel = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = PreviewStage,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        stagePanel.Controls.Add(_previewBox);
+
+        zone.Controls.Add(headerBar, 0, 0);
+        zone.Controls.Add(stagePanel, 0, 1);
+        return zone;
+    }
+
+    private TableLayoutPanel BuildActivityLogZone()
+    {
+        var zone = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 2,
+            BackColor = CanvasPrimary,
+            Margin = Padding.Empty,
+            Padding = new Padding(0, 10, 0, 0),
+        };
+        zone.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        zone.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        zone.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        var logBorder = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = StructuralHairline,
+            Padding = new Padding(1),
+            Margin = Padding.Empty,
+        };
+
+        var logInner = new Panel
+        {
+            Dock = DockStyle.Fill,
+            BackColor = LogSurface,
+            Padding = new Padding(10, 6, 4, 6),
+        };
+        logInner.Controls.Add(_logTextBox);
+        logBorder.Controls.Add(logInner);
+
+        zone.Controls.Add(CreateSectionHeader("ACTIVITY LOG", bottomMargin: 4), 0, 0);
+        zone.Controls.Add(logBorder, 0, 1);
+        return zone;
+    }
+
+    private static TableLayoutPanel CreateSidebarZonePanel(int rowCount)
+    {
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            ColumnCount = 1,
+            RowCount = rowCount,
+            BackColor = InstrumentSidebar,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (int i = 0; i < rowCount; i++)
+        {
+            panel.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        }
+
+        return panel;
+    }
+
+    private Label CreateSectionHeader(string text, int bottomMargin) => new()
+    {
+        Text = text,
+        AutoSize = true,
+        Font = _sectionFont,
+        ForeColor = InkMuted,
+        Margin = new Padding(0, 0, 0, bottomMargin),
+    };
+
+    private static Panel CreateHairlineDivider(int topMargin, int bottomMargin) => new()
+    {
+        Dock = DockStyle.Top,
+        Height = 1,
+        BackColor = StructuralHairline,
+        Margin = new Padding(0, topMargin, 0, bottomMargin),
+    };
+
+    private NumericUpDown CreateTimingInput(decimal min, decimal max, decimal increment) => new()
+    {
+        Minimum = min,
+        Maximum = max,
+        Increment = increment,
+        Width = 80,
+        Height = 24,
+        Font = _monoFont,
+        TextAlign = HorizontalAlignment.Right,
+        BackColor = CanvasPrimary,
+        ForeColor = InkPrimary,
+        BorderStyle = BorderStyle.FixedSingle,
+        Anchor = AnchorStyles.Right,
+        Margin = new Padding(0, 2, 0, 2),
+    };
+
+    private Button CreateStyledButton(string text, ButtonStyleKind kind, int height, EventHandler onClick)
+    {
+        var button = new Button
+        {
+            Text = text,
+            Dock = DockStyle.Fill,
+            Height = height,
+            FlatStyle = FlatStyle.Flat,
+            UseVisualStyleBackColor = false,
+            Margin = Padding.Empty,
+            Cursor = Cursors.Hand,
+        };
+
+        ApplyButtonPalette(button, kind);
+        button.EnabledChanged += (_, _) => ApplyButtonPalette(button, kind);
+        button.Paint += (_, e) => PaintDisabledFlatButton(button, kind, e.Graphics);
+        button.Click += onClick;
+        return button;
+    }
+
+    private void ApplyButtonPalette(Button button, ButtonStyleKind kind)
+    {
+        bool enabled = button.Enabled;
+        switch (kind)
+        {
+            case ButtonStyleKind.PrimaryCobalt:
+                button.Font = _buttonBoldFont;
+                button.BackColor = enabled ? PrimaryCobalt : PrimaryCobaltDisabledBg;
+                button.ForeColor = enabled ? CanvasPrimary : PrimaryCobaltDisabledFg;
+                button.FlatAppearance.BorderSize = 0;
+                button.FlatAppearance.MouseOverBackColor = PrimaryCobaltHover;
+                button.FlatAppearance.MouseDownBackColor = PrimaryCobaltDown;
+                break;
+
+            case ButtonStyleKind.TerminalCharcoal:
+                button.Font = _buttonBoldFont;
+                button.BackColor = enabled ? TerminalCharcoal : TerminalCharcoalDisabledBg;
+                button.ForeColor = enabled ? CanvasPrimary : DisabledText;
+                button.FlatAppearance.BorderSize = 0;
+                button.FlatAppearance.MouseOverBackColor = TerminalCharcoalHover;
+                button.FlatAppearance.MouseDownBackColor = TerminalCharcoalDown;
+                break;
+
+            case ButtonStyleKind.SecondaryDark:
+                button.Font = _buttonRegularFont;
+                button.BackColor = enabled ? CanvasPrimary : DisabledSurface;
+                button.ForeColor = enabled ? InkPrimary : DisabledText;
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = enabled ? InkPrimary : StructuralHairline;
+                button.FlatAppearance.MouseOverBackColor = SecondaryHover;
+                button.FlatAppearance.MouseDownBackColor = SecondaryDown;
+                break;
+
+            case ButtonStyleKind.PauseActive:
+                button.Font = enabled ? _buttonCompactBoldFont : _buttonRegularFont;
+                button.BackColor = enabled ? CanvasPrimary : DisabledSurface;
+                button.ForeColor = enabled ? InkPrimary : DisabledText;
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = enabled ? InkPrimary : StructuralHairline;
+                button.FlatAppearance.MouseOverBackColor = SecondaryHover;
+                button.FlatAppearance.MouseDownBackColor = SecondaryDown;
+                break;
+
+            case ButtonStyleKind.StopDestructive:
+                button.Font = enabled ? _buttonCompactBoldFont : _buttonRegularFont;
+                button.BackColor = enabled ? SignalRed : DisabledSurface;
+                button.ForeColor = enabled ? CanvasPrimary : DisabledText;
+                button.FlatAppearance.BorderSize = enabled ? 0 : 1;
+                button.FlatAppearance.BorderColor = StructuralHairline;
+                button.FlatAppearance.MouseOverBackColor = SignalRedHover;
+                button.FlatAppearance.MouseDownBackColor = SignalRedDown;
+                break;
+
+            case ButtonStyleKind.ClearDestructive:
+                button.Font = _buttonRegularFont;
+                button.BackColor = enabled ? CanvasPrimary : DisabledSurface;
+                button.ForeColor = enabled ? SignalRedHover : DisabledText;
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = enabled ? ClearBorder : StructuralHairline;
+                button.FlatAppearance.MouseOverBackColor = ClearHoverBg;
+                button.FlatAppearance.MouseDownBackColor = ClearDownBg;
+                break;
+
+            case ButtonStyleKind.UtilityMuted:
+                button.Font = _buttonRegularFont;
+                button.BackColor = enabled ? InstrumentSidebar : DisabledSurface;
+                button.ForeColor = enabled ? InkMuted : DisabledText;
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = enabled ? ResetBorder : StructuralHairline;
+                button.FlatAppearance.MouseOverBackColor = SecondaryHover;
+                button.FlatAppearance.MouseDownBackColor = SecondaryDown;
+                break;
+
+            default:
+                button.Font = _buttonRegularFont;
+                button.BackColor = enabled ? CanvasPrimary : DisabledSurface;
+                button.ForeColor = enabled ? InkPrimary : DisabledText;
+                button.FlatAppearance.BorderSize = 1;
+                button.FlatAppearance.BorderColor = enabled ? ActiveBorder : StructuralHairline;
+                button.FlatAppearance.MouseOverBackColor = SecondaryHover;
+                button.FlatAppearance.MouseDownBackColor = SecondaryDown;
+                break;
+        }
+    }
+
+    private static void PaintDisabledFlatButton(Button button, ButtonStyleKind kind, Graphics graphics)
+    {
+        if (button.Enabled)
+        {
+            return;
+        }
+
+        Color bg = kind switch
+        {
+            ButtonStyleKind.PrimaryCobalt => PrimaryCobaltDisabledBg,
+            ButtonStyleKind.TerminalCharcoal => TerminalCharcoalDisabledBg,
+            _ => DisabledSurface,
+        };
+
+        Color fg = kind == ButtonStyleKind.PrimaryCobalt ? PrimaryCobaltDisabledFg : DisabledText;
+        bool hasBorder = kind is not (ButtonStyleKind.PrimaryCobalt or ButtonStyleKind.TerminalCharcoal);
+
+        Rectangle rect = button.ClientRectangle;
+        using var bgBrush = new SolidBrush(bg);
+        graphics.FillRectangle(bgBrush, rect);
+
+        if (hasBorder)
+        {
+            ControlPaint.DrawBorder(graphics, rect, StructuralHairline, ButtonBorderStyle.Solid);
+        }
+
+        TextRenderer.DrawText(
+            graphics,
+            button.Text,
+            button.Font,
+            rect,
+            fg,
+            TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis);
+    }
+
+    private static TableLayoutPanel CreateButtonPairRow(Button leftButton, Button rightButton, int height)
+    {
+        var row = new TableLayoutPanel
+        {
+            Dock = DockStyle.Top,
+            Height = height,
+            ColumnCount = 3,
+            RowCount = 1,
+            BackColor = InstrumentSidebar,
+            Margin = Padding.Empty,
+            Padding = Padding.Empty,
+        };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 8));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        row.Controls.Add(leftButton, 0, 0);
+        row.Controls.Add(rightButton, 2, 0);
+        return row;
     }
 
     private void TryCancelShutdown()
@@ -438,127 +1117,7 @@ public sealed class MainForm : Form
         return stream is not null ? new Icon(stream) : null;
     }
 
-    private static Button CreateActionButton(string text, EventHandler onClick)
-    {
-        var button = new Button
-        {
-            Text = text,
-            Width = SidebarContentWidth,
-            Height = 28,
-            Margin = new Padding(0, 2, 0, 2),
-        };
-        button.Click += onClick;
-        return button;
-    }
-
-    private static Button CreateCompactButton(string text, EventHandler onClick)
-    {
-        var button = new Button
-        {
-            Text = text,
-            Dock = DockStyle.Fill,
-            Height = 28,
-            Margin = new Padding(0),
-        };
-        button.Click += onClick;
-        return button;
-    }
-
-    private static Panel CreateSectionDivider() => new()
-    {
-        Width = SidebarContentWidth,
-        Height = 1,
-        BackColor = SystemColors.ControlDark,
-        Margin = new Padding(0, 8, 0, 8),
-    };
-
-    private static TableLayoutPanel CreateButtonPairRow(Button leftButton, Button rightButton)
-    {
-        var row = new TableLayoutPanel
-        {
-            Width = SidebarContentWidth,
-            Height = 30,
-            ColumnCount = 3,
-            RowCount = 1,
-            Margin = new Padding(0, 2, 0, 2),
-            Padding = new Padding(0),
-        };
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 6));
-        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-
-        row.Controls.Add(leftButton, 0, 0);
-        row.Controls.Add(rightButton, 2, 0);
-        return row;
-    }
-
-    private GroupBox BuildTimingGroup()
-    {
-        var group = new GroupBox
-        {
-            Text = "Auto-Scan Delays (ms)",
-            Width = SidebarContentWidth,
-            MinimumSize = new Size(SidebarContentWidth, 0),
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 6, 0, 4),
-        };
-
-        var table = new TableLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2,
-            RowCount = 3,
-            Padding = new Padding(6, 2, 6, 4),
-        };
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        table.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 92));
-
-        table.Controls.Add(new Label { Text = "Click wait:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 3, 8, 3) }, 0, 0);
-        table.Controls.Add(_clickWaitInput, 1, 0);
-        table.Controls.Add(new Label { Text = "Scroll wait:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 3, 8, 3) }, 0, 1);
-        table.Controls.Add(_scrollWaitInput, 1, 1);
-        table.Controls.Add(new Label { Text = "Fade recheck wait:", AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 3, 8, 3) }, 0, 2);
-        table.Controls.Add(_recheckWaitInput, 1, 2);
-
-        group.Controls.Add(table);
-        return group;
-    }
-
-    private GroupBox BuildOptionsGroup()
-    {
-        var group = new GroupBox
-        {
-            Text = "Options",
-            Width = SidebarContentWidth,
-            MinimumSize = new Size(SidebarContentWidth, 0),
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Margin = new Padding(0, 4, 0, 2),
-        };
-
-        var stack = new FlowLayoutPanel
-        {
-            Dock = DockStyle.Fill,
-            FlowDirection = FlowDirection.TopDown,
-            WrapContents = false,
-            AutoSize = true,
-            AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            Padding = new Padding(6, 2, 6, 4),
-        };
-        stack.Controls.Add(_saveDebugImagesCheck);
-        stack.Controls.Add(_processHandleCheck);
-        stack.Controls.Add(_checkVersionUpdatesCheck);
-        stack.Controls.Add(_checkDataUpdatesCheck);
-
-        group.Controls.Add(stack);
-        return group;
-    }
-
-    private async void OnFormShown(object? sender, EventArgs e)
+    private void OnFormShown(object? sender, EventArgs e)
     {
         try
         {
@@ -575,16 +1134,6 @@ public sealed class MainForm : Form
                     "Ch3rryScanner — Administrator Required",
                     MessageBoxButtons.OK,
                     MessageBoxIcon.Warning);
-            }
-
-            if (IsDisposed || Disposing || _isClosingAfterDrain)
-            {
-                return;
-            }
-
-            if (_checkVersionUpdatesCheck.Checked || _checkDataUpdatesCheck.Checked)
-            {
-                await RunUpdateCheckAsync(isManual: false);
             }
         }
         catch (Exception ex)
@@ -680,7 +1229,7 @@ public sealed class MainForm : Form
     {
         try
         {
-            await RunUpdateCheckAsync(isManual: true);
+            await RunUpdateCheckAsync();
         }
         catch (Exception ex)
         {
@@ -688,7 +1237,7 @@ public sealed class MainForm : Form
         }
     }
 
-    private async Task RunUpdateCheckAsync(bool isManual)
+    private async Task RunUpdateCheckAsync()
     {
         if (_activeUpdateCheckTask is { IsCompleted: false } || _isClosingAfterDrain)
         {
@@ -700,13 +1249,7 @@ public sealed class MainForm : Form
         {
             var options = new UpdateCheckOptions(
                 CurrentProgramVersion: _appVersion,
-                CurrentDataVersion: _catalog.DataVersion,
-                CheckProgramUpdates: _checkVersionUpdatesCheck.Checked,
-                CheckDataUpdates: _checkDataUpdatesCheck.Checked,
-                IsManual: isManual,
-                IgnoredProgramVersion: _ignoredProgramVersion,
-                IgnoredDataVersion: _ignoredDataVersion,
-                LastUpdateCheckDate: _lastUpdateCheckDate);
+                CurrentDataVersion: _catalog.DataVersion);
 
             if (!TryGetShutdownToken(out CancellationToken shutdownToken))
             {
@@ -726,21 +1269,8 @@ public sealed class MainForm : Form
                 _logger.Warn(warning);
             }
 
-            if (result.SkippedByDailyThrottle)
-            {
-                return;
-            }
-
-            _lastUpdateCheckDate = result.CheckedDateUtc;
-
             if (result.HasAnyUpdate)
             {
-                if (!isManual && (_activeCoordinator is not null || _isManualCaptureInProgress))
-                {
-                    _logger.Info("Skipping startup update prompt because a scan is currently active.");
-                    return;
-                }
-
                 using var prompt = new UpdatePromptDialog(result.ProgramUpdate, result.DataUpdate);
                 prompt.ShowDialog(this);
                 if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
@@ -748,7 +1278,16 @@ public sealed class MainForm : Form
                     HandleUpdatePromptOutcome(prompt.Outcome);
                 }
             }
-            else if (isManual)
+            else if (result.Warnings.Count > 0)
+            {
+                MessageBox.Show(
+                    this,
+                    "The update check could not complete. See the Activity Log for details.",
+                    "Ch3rryScanner — Update Checker",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
+            else
             {
                 MessageBox.Show(
                     this,
@@ -765,7 +1304,7 @@ public sealed class MainForm : Form
         catch (Exception ex)
         {
             _logger.Error($"Update check failed: {ex.Message}");
-            if (isManual && !IsDisposed && !Disposing && !_isClosingAfterDrain)
+            if (!IsDisposed && !Disposing && !_isClosingAfterDrain)
             {
                 MessageBox.Show(
                     this,
@@ -787,18 +1326,6 @@ public sealed class MainForm : Form
 
     private void HandleUpdatePromptOutcome(UpdatePromptOutcome outcome)
     {
-        if (!string.IsNullOrWhiteSpace(outcome.IgnoredProgramVersion))
-        {
-            _ignoredProgramVersion = outcome.IgnoredProgramVersion;
-            _logger.Info($"Ignored app update version '{_ignoredProgramVersion}'.");
-        }
-
-        if (!string.IsNullOrWhiteSpace(outcome.IgnoredDataVersion))
-        {
-            _ignoredDataVersion = outcome.IgnoredDataVersion;
-            _logger.Info($"Ignored game data version '{_ignoredDataVersion}'.");
-        }
-
         if (outcome.OpenReleasePage && outcome.ReleasePageUri is not null)
         {
             if (!GitHubUpdateChecker.IsTrustedReleasePageUri(outcome.ReleasePageUri))
@@ -807,7 +1334,6 @@ public sealed class MainForm : Form
             }
             else
             {
-                TrySaveSettings();
                 try
                 {
                     using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
@@ -991,7 +1517,7 @@ public sealed class MainForm : Form
                     _savedScreenGameArea = screenGameBounds;
                     _savedScreenDiscArea = screenDiscBounds;
                     _isAutoScanPrepared = true;
-                    SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
+                    SetAutoStatus("Auto-Scan: Ready", StatusStripIdleBg, StatusGreen, InkPrimary, bold: true);
 
                     if (addToStoredList)
                     {
@@ -1013,7 +1539,7 @@ public sealed class MainForm : Form
                     if (!addToStoredList)
                     {
                         _isAutoScanPrepared = false;
-                        SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
+                        SetAutoStatus("Auto-Scan: Prepare failed", StatusStripErrorBg, SignalRed, SignalRedHover, bold: true);
                     }
 
                     _logger.Warn($"{actionName} OCR failed: {result.Validation.Message}");
@@ -1130,7 +1656,7 @@ public sealed class MainForm : Form
         if (!addToStoredList && canUpdateUi)
         {
             _isAutoScanPrepared = false;
-            SetAutoStatus("Auto-Scan: Prepare failed", Color.Firebrick, bold: false);
+            SetAutoStatus("Auto-Scan: Prepare failed", StatusStripErrorBg, SignalRed, SignalRedHover, bold: true);
         }
 
         _logger.Error($"{actionName} failed: {message}");
@@ -1211,6 +1737,13 @@ public sealed class MainForm : Form
 
             SetControlsForAutoScan(isActive: true);
             UpdateAutoButtonsForState(AutoScanState.Running);
+            SetAutoStatus(
+                "Auto-Scan: Running",
+                StatusStripActiveBg,
+                PrimaryCobalt,
+                PrimaryCobaltHover,
+                bold: true,
+                metrics: "Cap 0  ·  OK 0  ·  Fail 0");
 
             var progress = new Progress<AutoScanProgress>(p =>
             {
@@ -1225,10 +1758,16 @@ public sealed class MainForm : Form
                     _pauseAutoHotkey?.Unregister();
                 }
 
-                SetAutoStatus(
-                    $"Auto-Scan: {liveState} | Cap: {p.CapturedCount}, OK: {p.SucceededCount}, Fail: {p.FailedCount}",
-                    SystemColors.ControlText,
-                    bold: false);
+                string metrics = $"Cap {p.CapturedCount}  ·  OK {p.SucceededCount}  ·  Fail {p.FailedCount}";
+                if (liveState == AutoScanState.Paused)
+                {
+                    SetAutoStatus("Auto-Scan: Paused", StatusStripPausedBg, StatusOchre, StatusOchre, bold: true, metrics: metrics);
+                }
+                else
+                {
+                    SetAutoStatus($"Auto-Scan: {liveState}", StatusStripActiveBg, PrimaryCobalt, PrimaryCobaltHover, bold: true, metrics: metrics);
+                }
+
                 UpdateAutoButtonsForState(liveState);
             });
 
@@ -1284,11 +1823,11 @@ public sealed class MainForm : Form
                 SetControlsForAutoScan(isActive: false);
                 if (_isAutoScanPrepared)
                 {
-                    SetAutoStatus("Auto-Scan: Ready", Color.DarkGreen, bold: true);
+                    SetAutoStatus("Auto-Scan: Ready", StatusStripIdleBg, StatusGreen, InkPrimary, bold: true);
                 }
                 else
                 {
-                    SetAutoStatus("Auto-Scan: Not prepared", SystemColors.ControlText, bold: false);
+                    SetAutoStatus("Auto-Scan: Not prepared", StatusStripIdleBg, DisabledText, InkMuted, bold: false);
                 }
             }
         }
@@ -1310,7 +1849,7 @@ public sealed class MainForm : Form
         {
             _isAutoScanPrepared = false;
             _startAutoButton.Enabled = false;
-            SetAutoStatus("Auto-Scan: Game not found", Color.Firebrick, bold: false);
+            SetAutoStatus("Auto-Scan: Game not found", StatusStripErrorBg, SignalRed, SignalRedHover, bold: true);
             MessageBox.Show(
                 this,
                 "Zenless Zone Zero is no longer running or its window could not be found. Open the game and run 'Prepare Auto Scan' again.",
@@ -1336,7 +1875,7 @@ public sealed class MainForm : Form
         {
             _isAutoScanPrepared = false;
             _startAutoButton.Enabled = false;
-            SetAutoStatus("Auto-Scan: Re-prepare required", Color.Firebrick, bold: false);
+            SetAutoStatus("Auto-Scan: Re-prepare required", StatusStripErrorBg, SignalRed, SignalRedHover, bold: true);
             MessageBox.Show(
                 this,
                 "Zenless Zone Zero was resized since 'Prepare Auto Scan'. Run 'Prepare Auto Scan' again before starting.",
@@ -1414,6 +1953,7 @@ public sealed class MainForm : Form
         _activeCoordinator.Pause();
         _pauseAutoHotkey?.Unregister();
         UpdateAutoButtonsForState(AutoScanState.Paused);
+        SetAutoStatus("Auto-Scan: Paused", StatusStripPausedBg, StatusOchre, StatusOchre, bold: true, metrics: _autoMetricsLabel.Text);
         _logger.Info(logMessage);
     }
 
@@ -1431,6 +1971,7 @@ public sealed class MainForm : Form
 
         _activeCoordinator.Resume();
         UpdateAutoButtonsForState(AutoScanState.Running);
+        SetAutoStatus("Auto-Scan: Running", StatusStripActiveBg, PrimaryCobalt, PrimaryCobaltHover, bold: true, metrics: _autoMetricsLabel.Text);
         _logger.Info("Auto-scan resumed.");
     }
 
@@ -1555,7 +2096,7 @@ public sealed class MainForm : Form
         _prepareAutoButton.Enabled = !isBusy;
         _startAutoButton.Enabled = !isBusy && _isAutoScanPrepared && _savedScreenDiscArea != Rectangle.Empty;
         _addDiscButton.Enabled = !isBusy;
-        _checkUpdatesButton.Enabled = !isBusy;
+        _checkUpdatesButton.Enabled = !isBusy && _activeUpdateCheckTask is not { IsCompleted: false };
         _resetSettingsButton.Enabled = !isBusy;
 
         bool hasStored = !isBusy && _scannedDiscs.Count > 0;
@@ -1569,7 +2110,7 @@ public sealed class MainForm : Form
         _prepareAutoButton.Enabled = !isActive;
         _startAutoButton.Enabled = !isActive && _isAutoScanPrepared && _savedScreenDiscArea != Rectangle.Empty;
         _addDiscButton.Enabled = !isActive;
-        _checkUpdatesButton.Enabled = !isActive;
+        _checkUpdatesButton.Enabled = !isActive && _activeUpdateCheckTask is not { IsCompleted: false };
         _resetSettingsButton.Enabled = !isActive;
 
         bool hasStored = !isActive && _scannedDiscs.Count > 0;
@@ -1583,7 +2124,6 @@ public sealed class MainForm : Form
 
     private void SetOptionsControlsEnabled(bool enabled)
     {
-        _processHandleCheck.Enabled = enabled;
         _saveDebugImagesCheck.Enabled = enabled;
         _clickWaitInput.Enabled = enabled;
         _scrollWaitInput.Enabled = enabled;
@@ -1616,11 +2156,23 @@ public sealed class MainForm : Form
         }
     }
 
-    private void SetAutoStatus(string text, Color color, bool bold)
+    private void SetAutoStatus(
+        string text,
+        Color stripBg,
+        Color accentBar,
+        Color textColor,
+        bool bold,
+        string? metrics = null)
     {
+        _statusStripPanel.BackColor = stripBg;
+        _statusAccentBar.BackColor = accentBar;
         _autoStatusLabel.Text = text;
-        _autoStatusLabel.ForeColor = color;
-        _autoStatusLabel.Font = bold ? _boldFont : Font;
+        _autoStatusLabel.ForeColor = textColor;
+        _autoStatusLabel.Font = bold ? _statusBoldFont : _statusRegularFont;
+
+        bool hasMetrics = !string.IsNullOrWhiteSpace(metrics);
+        _autoMetricsLabel.Text = metrics ?? string.Empty;
+        _autoMetricsLabel.Visible = hasMetrics;
     }
 
     private void UpdatePreview(Bitmap cardBitmap)
@@ -1628,6 +2180,7 @@ public sealed class MainForm : Form
         Image? oldPreview = _previewBox.Image;
         _previewBox.Image = new Bitmap(cardBitmap);
         oldPreview?.Dispose();
+        _previewMetaLabel.Text = $"{cardBitmap.Width} × {cardBitmap.Height} px";
     }
 
     private void ApplySettings(AppSettings settings)
@@ -1637,28 +2190,18 @@ public sealed class MainForm : Form
         _scrollWaitInput.Value = normalized.ScrollSleepWaitMs;
         _recheckWaitInput.Value = normalized.RecheckWaitMs;
         _saveDebugImagesCheck.Checked = normalized.SaveDebugImages;
-        _processHandleCheck.Checked = normalized.ProcessHandleInteractions;
-
-        _checkDataUpdatesCheck.Checked = normalized.CheckDataUpdates;
-        _checkVersionUpdatesCheck.Checked = normalized.CheckVersionUpdates;
-        _ignoredDataVersion = normalized.IgnoredDataVersion;
-        _ignoredProgramVersion = normalized.IgnoredProgramVersion;
-        _lastUpdateCheckDate = normalized.LastUpdateCheckDate;
+        _processHandleInteractions = normalized.ProcessHandleInteractions;
+        _windowTracker.Enabled = _processHandleInteractions;
     }
 
     private AppSettings ReadCurrentSettings()
     {
         return new AppSettings(
             SaveDebugImages: _saveDebugImagesCheck.Checked,
-            ProcessHandleInteractions: _processHandleCheck.Checked,
+            ProcessHandleInteractions: _processHandleInteractions,
             ClickSleepWaitMs: (int)_clickWaitInput.Value,
             ScrollSleepWaitMs: (int)_scrollWaitInput.Value,
-            RecheckWaitMs: (int)_recheckWaitInput.Value,
-            CheckDataUpdates: _checkDataUpdatesCheck.Checked,
-            CheckVersionUpdates: _checkVersionUpdatesCheck.Checked,
-            IgnoredDataVersion: _ignoredDataVersion,
-            IgnoredProgramVersion: _ignoredProgramVersion,
-            LastUpdateCheckDate: _lastUpdateCheckDate).Normalized();
+            RecheckWaitMs: (int)_recheckWaitInput.Value).Normalized();
     }
 
     private void TrySaveSettings()
@@ -1684,7 +2227,7 @@ public sealed class MainForm : Form
 
     private void UpdateStoredCountAndButtons()
     {
-        _storedCountLabel.Text = $"| Stored Discs: {_scannedDiscs.Count}";
+        _storedCountLabel.Text = _scannedDiscs.Count.ToString(CultureInfo.InvariantCulture);
         bool hasStored = _activeCoordinator is null && !_isManualCaptureInProgress && _scannedDiscs.Count > 0;
         _clearButton.Enabled = hasStored;
         _exportZodButton.Enabled = hasStored;

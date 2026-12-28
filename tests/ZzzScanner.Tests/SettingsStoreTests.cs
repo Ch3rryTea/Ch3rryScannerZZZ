@@ -19,8 +19,6 @@ public sealed class SettingsStoreTests
         Assert.Equal(300, result.Settings.RecheckWaitMs);
         Assert.True(result.Settings.ProcessHandleInteractions);
         Assert.False(result.Settings.SaveDebugImages);
-        Assert.False(result.Settings.CheckDataUpdates);
-        Assert.False(result.Settings.CheckVersionUpdates);
     }
 
     [Fact]
@@ -35,9 +33,7 @@ public sealed class SettingsStoreTests
                 ProcessHandleInteractions: false,
                 ClickSleepWaitMs: 1,
                 ScrollSleepWaitMs: 99999,
-                RecheckWaitMs: 5,
-                CheckDataUpdates: true,
-                CheckVersionUpdates: true);
+                RecheckWaitMs: 5);
 
             store.Save(raw);
             Assert.False(File.Exists(tempPath + ".tmp"));
@@ -50,8 +46,6 @@ public sealed class SettingsStoreTests
             Assert.Equal(20, loaded.Settings.ClickSleepWaitMs);
             Assert.Equal(10000, loaded.Settings.ScrollSleepWaitMs);
             Assert.Equal(50, loaded.Settings.RecheckWaitMs);
-            Assert.True(loaded.Settings.CheckDataUpdates);
-            Assert.True(loaded.Settings.CheckVersionUpdates);
         }
         finally
         {
@@ -76,6 +70,11 @@ public sealed class SettingsStoreTests
                   "FilterMaxRarity": 2,
                   "CaptureOnRead": true,
                   "ScrollTestWaitMs": 100,
+                  "CheckDataUpdates": true,
+                  "CheckVersionUpdates": true,
+                  "IgnoredDataVersion": "3.4",
+                  "IgnoredProgramVersion": "v1.0.0",
+                  "LastUpdateCheckDate": "2026-12-25",
                   "SaveDebugImages": true,
                   "ClickSleepWaitMs": 250
                 }
@@ -87,6 +86,7 @@ public sealed class SettingsStoreTests
 
             Assert.Null(loaded.WarningMessage);
             Assert.True(loaded.Settings.SaveDebugImages);
+            Assert.True(loaded.Settings.ProcessHandleInteractions);
             Assert.Equal(250, loaded.Settings.ClickSleepWaitMs);
         }
         finally

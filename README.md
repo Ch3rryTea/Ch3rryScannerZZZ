@@ -38,14 +38,11 @@
 5. **Or Add Discs Manually** — Click **Add Disc** to capture and store individual Drive Discs one at a time.
 6. **Export ZOD JSON** — Click **Export ZOD JSON** to save your scanned discs to `Scan_Results/export*.ZOD.json`.
 
-> **Tip (`Auto-focus ZZZ window`):** Keep **Auto-focus ZZZ window** checked so Ch3rryScanner automatically tracks and focuses the `ZenlessZoneZero` window (works in windowed mode and multi-monitor setups). Uncheck it to fall back to capturing your primary screen manually.
-
 ## Troubleshooting
 
-- **Not Running as Administrator (`Admin: Required`):** Almost all issues—including clicks not registering while Zenless Zone Zero is focused and **Windows Smart App Control** blocking unsigned `ZzzScanner.Vision.dll`—happen when Ch3rryScanner is launched without elevation. Restart Ch3rryScanner as Administrator to fix them.
+- **Not Running as Administrator (`Admin ✕` under `PRIVILEGES`):** Almost all issues—including clicks not registering while Zenless Zone Zero is focused and **Windows Smart App Control** blocking unsigned `ZzzScanner.Vision.dll`—happen when Ch3rryScanner is launched without elevation. Restart Ch3rryScanner as Administrator to fix them.
 - **Auto-Scan preparation fails (`[ERROR] Prepare Auto Scan failed: No valid Drive Disc card column streak was detected.`):** This can happen even when debug images and logs successfully capture the Drive Discs. Change the *Zenless Zone Zero* display settings to **1080p Windowed** mode, then run **Prepare Auto Scan** again.
 - **Starting at the very bottom of the inventory:** Starting Auto-Scan while scrolled all the way to the bottom of the Drive Disc list can cause unexpected upward scrolling (ZZZ snaps a slightly clipped top row into view on the first click). Start from the top or middle of the list, or scroll up slightly before clicking **Start Auto Scan**.
-- **Window moved or resized during scan:** Auto-Scan stops safely if the ZZZ window is moved, resized, or closed mid-scan. Re-run **Prepare Auto Scan** before starting again.
 
 ## Building from Source
 
@@ -65,7 +62,7 @@ powershell -ExecutionPolicy Bypass -File .\package-release.ps1
 
 ## Safety & Disclaimer
 
-Ch3rryScanner operates strictly through screen capture, local OCR, and simulated mouse input—it does **not** read, inject into, or modify Zenless Zone Zero memory or game files, and makes no network requests unless you enable update checks or click **Check for Updates**.
+Ch3rryScanner operates strictly through screen capture, local OCR, and simulated mouse input—it does **not** read, inject into, or modify Zenless Zone Zero memory or game files, and makes no network requests unless you click **Check for Updates**.
 
 While this approach is designed to be safe, **use it at your own risk — I am not responsible for any actions taken on your Zenless Zone Zero / HoYoverse account.**
 
