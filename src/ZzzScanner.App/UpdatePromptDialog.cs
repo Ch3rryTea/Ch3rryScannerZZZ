@@ -51,10 +51,10 @@ public sealed class UpdatePromptDialog : Form
         _dataHandled = dataUpdate is null;
 
         _bodyFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _sectionHeaderFont = new Font("Segoe UI Semibold", 8f, FontStyle.Regular);
-        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular);
+        _sectionHeaderFont = new Font("Segoe UI", 8f, FontStyle.Bold);
+        _buttonBoldFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
         _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
+        _monoFont = new Font("Segoe UI", 9f, FontStyle.Regular);
 
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;

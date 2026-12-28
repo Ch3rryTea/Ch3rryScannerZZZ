@@ -112,6 +112,9 @@ public sealed class MainForm : Form
     private readonly Label _previewMetaLabel;
     private readonly PictureBox _previewBox;
     private readonly TextBox _logTextBox;
+    private readonly TableLayoutPanel _outerLayout;
+    private readonly TableLayoutPanel _sidebarTable;
+    private readonly Panel? _adminBanner;
 
     private readonly CancellationTokenSource _shutdownCts = new();
 
@@ -173,16 +176,16 @@ public sealed class MainForm : Form
         _debugImagesDirectory = debugImagesDirectory;
 
         _baseFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _sectionFont = new Font("Segoe UI Semibold", 8f, FontStyle.Regular);
-        _counterFont = new Font("Segoe UI", 22f, FontStyle.Bold);
+        _sectionFont = new Font("Segoe UI", 8f, FontStyle.Bold);
+        _counterFont = new Font("Segoe UI", 13f, FontStyle.Bold);
         _privilegeFont = new Font("Segoe UI", 13f, FontStyle.Bold);
-        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular);
-        _buttonCompactBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
+        _buttonBoldFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
+        _buttonCompactBoldFont = new Font("Segoe UI", 9f, FontStyle.Bold);
         _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _statusBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
+        _statusBoldFont = new Font("Segoe UI", 9f, FontStyle.Bold);
         _statusRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
-        _monoSmallFont = new Font("Consolas", 8.5f, FontStyle.Regular);
+        _monoFont = new Font("Segoe UI", 9f, FontStyle.Regular);
+        _monoSmallFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
 
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -196,14 +199,13 @@ public sealed class MainForm : Form
             Icon = _appIcon;
         }
 
-        ClientSize = new Size(960, 640);
-        MinimumSize = new Size(860, 660);
+        bool isAdmin = GameWindowTracker.IsAdministrator();
+        ClientSize = new Size(960, isAdmin ? 640 : 690);
+        MinimumSize = new Size(860, isAdmin ? 660 : 710);
         StartPosition = FormStartPosition.CenterScreen;
 
-        bool isAdmin = GameWindowTracker.IsAdministrator();
-
         // Root outer container: Row 0 = conditional non-admin strip, Row 1 = 2-column workspace
-        var outerLayout = new TableLayoutPanel
+        _outerLayout = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
@@ -212,13 +214,14 @@ public sealed class MainForm : Form
             Padding = Padding.Empty,
             BackColor = CanvasPrimary,
         };
-        outerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        outerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        outerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _outerLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _outerLayout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _outerLayout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
 
         if (!isAdmin)
         {
-            outerLayout.Controls.Add(BuildAdminWarningBanner(), 0, 0);
+            _adminBanner = BuildAdminWarningBanner();
+            _outerLayout.Controls.Add(_adminBanner, 0, 0);
         }
 
         var workspaceLayout = new TableLayoutPanel
@@ -249,7 +252,7 @@ public sealed class MainForm : Form
             AutoSize = true,
             Font = _counterFont,
             ForeColor = InkPrimary,
-            Margin = new Padding(0, 2, 0, 0),
+            Margin = new Padding(0, 4, 0, 0),
         };
 
         _statusStripPanel = new Panel
@@ -342,7 +345,7 @@ public sealed class MainForm : Form
         _resetSettingsButton = CreateStyledButton("Reset Settings", ButtonStyleKind.UtilityMuted, 30, OnResetSettingsClick);
 
         // --- Left Sidebar TableLayoutPanel (zero scrollbar, flex spacer pins footer) ---
-        var sidebarTable = new TableLayoutPanel
+        _sidebarTable = new TableLayoutPanel
         {
             Dock = DockStyle.Fill,
             ColumnCount = 1,
@@ -351,19 +354,19 @@ public sealed class MainForm : Form
             Padding = new Padding(16, 10, 16, 10),
             Margin = Padding.Empty,
         };
-        sidebarTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R0: Telemetry + Status
-        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R1: Auto-Scan
-        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R2: Manual & Export
-        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R3: Timing & Debug
-        sidebarTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // R4: Flex Spacer
-        sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R5: Bottom Utility Footer
+        _sidebarTable.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R0: Telemetry + Status
+        _sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R1: Auto-Scan
+        _sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R2: Manual & Export
+        _sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R3: Timing & Debug
+        _sidebarTable.RowStyles.Add(new RowStyle(SizeType.Percent, 100)); // R4: Flex Spacer
+        _sidebarTable.RowStyles.Add(new RowStyle(SizeType.AutoSize));     // R5: Bottom Utility Footer
 
-        sidebarTable.Controls.Add(BuildTelemetryZone(isAdmin), 0, 0);
-        sidebarTable.Controls.Add(BuildAutoScanZone(), 0, 1);
-        sidebarTable.Controls.Add(BuildManualExportZone(), 0, 2);
-        sidebarTable.Controls.Add(BuildTimingZone(), 0, 3);
-        sidebarTable.Controls.Add(BuildFooterZone(), 0, 5);
+        _sidebarTable.Controls.Add(BuildTelemetryZone(isAdmin), 0, 0);
+        _sidebarTable.Controls.Add(BuildAutoScanZone(), 0, 1);
+        _sidebarTable.Controls.Add(BuildManualExportZone(), 0, 2);
+        _sidebarTable.Controls.Add(BuildTimingZone(), 0, 3);
+        _sidebarTable.Controls.Add(BuildFooterZone(), 0, 5);
 
         // --- Right Workspace TableLayoutPanel (56% preview / 44% activity log) ---
         var rightLayout = new TableLayoutPanel
@@ -414,12 +417,12 @@ public sealed class MainForm : Form
         rightLayout.Controls.Add(BuildPreviewZone(), 0, 0);
         rightLayout.Controls.Add(BuildActivityLogZone(), 0, 1);
 
-        workspaceLayout.Controls.Add(sidebarTable, 0, 0);
+        workspaceLayout.Controls.Add(_sidebarTable, 0, 0);
         workspaceLayout.Controls.Add(columnHairline, 1, 0);
         workspaceLayout.Controls.Add(rightLayout, 2, 0);
 
-        outerLayout.Controls.Add(workspaceLayout, 0, 1);
-        Controls.Add(outerLayout);
+        _outerLayout.Controls.Add(workspaceLayout, 0, 1);
+        Controls.Add(_outerLayout);
 
         ApplySettings(initialSettings.Settings);
         UpdateStoredCountAndButtons();
@@ -429,6 +432,13 @@ public sealed class MainForm : Form
         if (!string.IsNullOrWhiteSpace(initialSettings.WarningMessage))
         {
             _logger.Warn(initialSettings.WarningMessage);
+        }
+
+        Load += (_, _) => EnsureWindowFitsLayout();
+        DpiChanged += (_, _) => EnsureWindowFitsLayout();
+        if (_adminBanner is not null)
+        {
+            _adminBanner.SizeChanged += (_, _) => EnsureWindowFitsLayout();
         }
 
         Shown += OnFormShown;
@@ -532,11 +542,49 @@ public sealed class MainForm : Form
         base.Dispose(disposing);
     }
 
+    private void EnsureWindowFitsLayout()
+    {
+        if (_isDisposed || !IsHandleCreated)
+        {
+            return;
+        }
+
+        _outerLayout.PerformLayout();
+        _sidebarTable.PerformLayout();
+
+        int sidebarContentHeight = _sidebarTable.Padding.Vertical;
+        for (int row = 0; row < _sidebarTable.RowCount; row++)
+        {
+            if (_sidebarTable.GetControlFromPosition(0, row) is Control zone)
+            {
+                Size pref = zone.GetPreferredSize(new Size(Math.Max(1, _sidebarTable.ClientSize.Width - _sidebarTable.Padding.Horizontal), 0));
+                sidebarContentHeight += Math.Max(zone.Height, pref.Height) + zone.Margin.Vertical;
+            }
+        }
+
+        // Reserve headroom for the conditional second status line (_autoMetricsLabel) when auto-scan runs.
+        int metricsHeadroom = (int)Math.Ceiling(24f * (DeviceDpi / 96f));
+        int bannerHeight = _adminBanner?.Height ?? 0;
+        int requiredClientHeight = sidebarContentHeight + bannerHeight + metricsHeadroom;
+        int chromeHeight = Math.Max(0, Height - ClientSize.Height);
+        int requiredWindowHeight = requiredClientHeight + chromeHeight;
+
+        if (MinimumSize.Height < requiredWindowHeight)
+        {
+            MinimumSize = new Size(MinimumSize.Width, requiredWindowHeight);
+        }
+
+        if (ClientSize.Height < requiredClientHeight)
+        {
+            ClientSize = new Size(ClientSize.Width, requiredClientHeight);
+        }
+    }
+
     private Panel BuildAdminWarningBanner()
     {
         var banner = new Panel
         {
-            Dock = DockStyle.Top,
+            Dock = DockStyle.Fill,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
             MinimumSize = new Size(0, 32),
@@ -661,7 +709,7 @@ public sealed class MainForm : Form
             AutoSize = true,
             Font = _privilegeFont,
             ForeColor = isAdmin ? StatusGreen : SignalRed,
-            Margin = new Padding(0, 8, 0, 0),
+            Margin = new Padding(0, 4, 0, 0),
         }, 0, 1);
 
         matrix.Controls.Add(discsCell, 0, 0);
