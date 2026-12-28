@@ -63,13 +63,8 @@ public sealed class GitHubUpdateCheckerTests
 
         UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
             CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: true,
-            CheckDataUpdates: true,
-            IsManual: false,
-            TodayUtc: new DateOnly(2026, 12, 25)));
+            CurrentDataVersion: "3.4"));
 
-        Assert.False(result.SkippedByDailyThrottle);
         Assert.True(result.HasAnyUpdate);
         Assert.NotNull(result.ProgramUpdate);
         Assert.Equal("v1.4.0", result.ProgramUpdate.TagName);
@@ -95,17 +90,16 @@ public sealed class GitHubUpdateCheckerTests
             ]
             """;
 
-        using var handler = new MockHttpMessageHandler(_ => CreateResponse(HttpStatusCode.OK, releasesJson));
+        using var handler = new MockHttpMessageHandler(req =>
+            req.RequestUri == GitHubUpdateChecker.DefaultReleasesApiUri
+                ? CreateResponse(HttpStatusCode.OK, releasesJson)
+                : CreateResponse(HttpStatusCode.OK, ValidArtifactInfoV35));
         using var httpClient = new HttpClient(handler);
         var checker = new GitHubUpdateChecker(httpClient);
 
         UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
             CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.5",
-            CheckProgramUpdates: true,
-            CheckDataUpdates: false,
-            IsManual: false,
-            TodayUtc: new DateOnly(2026, 12, 25)));
+            CurrentDataVersion: "3.5"));
 
         Assert.NotNull(result.ProgramUpdate);
         Assert.Equal(GitHubUpdateChecker.DefaultLatestReleasePageUri, result.ProgramUpdate.ReleasePageUri);
@@ -114,89 +108,19 @@ public sealed class GitHubUpdateCheckerTests
     [Fact]
     public async Task CheckForUpdatesAsync_OlderRemoteDataVersion_DoesNotOfferDowngrade()
     {
-        using var handler = new MockHttpMessageHandler(_ => CreateResponse(HttpStatusCode.OK, ValidArtifactInfoV35));
+        using var handler = new MockHttpMessageHandler(req =>
+            req.RequestUri == GitHubUpdateChecker.DefaultReleasesApiUri
+                ? CreateResponse(HttpStatusCode.OK, "[]")
+                : CreateResponse(HttpStatusCode.OK, ValidArtifactInfoV35));
         using var httpClient = new HttpClient(handler);
         var checker = new GitHubUpdateChecker(httpClient);
 
         UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
             CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.6",
-            CheckProgramUpdates: false,
-            CheckDataUpdates: true,
-            IsManual: false,
-            TodayUtc: new DateOnly(2026, 12, 25)));
+            CurrentDataVersion: "3.6"));
 
         Assert.Null(result.DataUpdate);
         Assert.Empty(result.Warnings);
-    }
-
-    [Fact]
-    public async Task CheckForUpdatesAsync_RespectsDailyThrottleAndIgnoredVersionsOnAutoCheck()
-    {
-        int calls = 0;
-        using var handler = new MockHttpMessageHandler(_ =>
-        {
-            calls++;
-            return CreateResponse(HttpStatusCode.OK, "[]");
-        });
-
-        using var httpClient = new HttpClient(handler);
-        var checker = new GitHubUpdateChecker(httpClient);
-
-        UpdateCheckResult throttled = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
-            CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: true,
-            CheckDataUpdates: true,
-            IsManual: false,
-            LastUpdateCheckDate: "2026-12-25",
-            TodayUtc: new DateOnly(2026, 12, 25)));
-
-        Assert.True(throttled.SkippedByDailyThrottle);
-        Assert.Equal(0, calls);
-    }
-
-    [Fact]
-    public async Task CheckForUpdatesAsync_FiltersIgnoredVersionsAutomaticallyButShowsManually()
-    {
-        const string releasesJson = """
-            [
-              { "tag_name": "v1.4.0", "draft": false, "prerelease": false, "body": "Notes" }
-            ]
-            """;
-
-        using var handler = new MockHttpMessageHandler(req =>
-            req.RequestUri == GitHubUpdateChecker.DefaultReleasesApiUri
-                ? CreateResponse(HttpStatusCode.OK, releasesJson)
-                : CreateResponse(HttpStatusCode.OK, ValidArtifactInfoV35));
-
-        using var httpClient = new HttpClient(handler);
-        var checker = new GitHubUpdateChecker(httpClient);
-
-        UpdateCheckResult autoResult = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
-            CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: true,
-            CheckDataUpdates: true,
-            IsManual: false,
-            IgnoredProgramVersion: "v1.4.0",
-            IgnoredDataVersion: "3.5",
-            TodayUtc: new DateOnly(2026, 12, 25)));
-
-        Assert.False(autoResult.HasAnyUpdate);
-
-        UpdateCheckResult manualResult = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
-            CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: false,
-            CheckDataUpdates: false,
-            IsManual: true,
-            IgnoredProgramVersion: "v1.4.0",
-            IgnoredDataVersion: "3.5",
-            TodayUtc: new DateOnly(2026, 12, 25)));
-
-        Assert.NotNull(manualResult.ProgramUpdate);
-        Assert.NotNull(manualResult.DataUpdate);
     }
 
     [Fact]
@@ -212,11 +136,7 @@ public sealed class GitHubUpdateCheckerTests
 
         UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
             CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: true,
-            CheckDataUpdates: true,
-            IsManual: true,
-            TodayUtc: new DateOnly(2026, 12, 25)));
+            CurrentDataVersion: "3.4"));
 
         Assert.False(result.HasAnyUpdate);
         Assert.Equal(2, result.Warnings.Count);
@@ -238,17 +158,16 @@ public sealed class GitHubUpdateCheckerTests
             }
             """;
 
-        using var handler = new MockHttpMessageHandler(_ => CreateResponse(HttpStatusCode.OK, schemaInvalidJson));
+        using var handler = new MockHttpMessageHandler(req =>
+            req.RequestUri == GitHubUpdateChecker.DefaultReleasesApiUri
+                ? CreateResponse(HttpStatusCode.OK, "[]")
+                : CreateResponse(HttpStatusCode.OK, schemaInvalidJson));
         using var httpClient = new HttpClient(handler);
         var checker = new GitHubUpdateChecker(httpClient);
 
         UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
             CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: false,
-            CheckDataUpdates: true,
-            IsManual: false,
-            TodayUtc: new DateOnly(2026, 12, 25)));
+            CurrentDataVersion: "3.4"));
 
         Assert.Null(result.DataUpdate);
         Assert.Single(result.Warnings);
@@ -268,11 +187,7 @@ public sealed class GitHubUpdateCheckerTests
 
         UpdateCheckResult result = await checker.CheckForUpdatesAsync(new UpdateCheckOptions(
             CurrentProgramVersion: "1.0.0",
-            CurrentDataVersion: "3.4",
-            CheckProgramUpdates: true,
-            CheckDataUpdates: true,
-            IsManual: true,
-            TodayUtc: new DateOnly(2026, 12, 25)));
+            CurrentDataVersion: "3.4"));
 
         Assert.False(result.HasAnyUpdate);
         Assert.Equal(2, result.Warnings.Count);
