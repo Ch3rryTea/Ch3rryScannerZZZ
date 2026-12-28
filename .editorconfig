@@ -22,3 +22,15 @@ dotnet_sort_system_directives_first = true
 # Allow standard xUnit Method_Scenario_Expected naming and [InlineData(..., new[] { ... })] arrays in tests only
 dotnet_diagnostic.CA1707.severity = none
 dotnet_diagnostic.CA1861.severity = none
+
+[src/ZzzScanner.App/**.cs]
+dotnet_diagnostic.CA1416.severity = none
+
+[src/ZzzScanner.Vision/**.cs]
+dotnet_diagnostic.CA1416.severity = none
+
+[src/ZzzScanner.Platform.Windows/**.cs]
+dotnet_diagnostic.CA1416.severity = none
+
+[tests/ZzzScanner.Tests/**.cs]
+dotnet_diagnostic.CA1416.severity = none
