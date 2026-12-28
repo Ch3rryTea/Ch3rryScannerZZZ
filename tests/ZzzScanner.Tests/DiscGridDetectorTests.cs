@@ -159,6 +159,69 @@ public sealed class DiscGridDetectorTests
     }
 
     [Fact]
+    public void EqualizeGrid_TrimTrailingEmptyBottomRow_TrimsEmptyTailWhileKeepingUpperRowsFullWidth()
+    {
+        var raw = new List<Point>();
+        for (int r = 0; r < 3; r++)
+        {
+            int y = 250 + (r * 140);
+            for (int c = 0; c < 9; c++)
+            {
+                raw.Add(new Point(100 + (c * 50), y));
+            }
+        }
+
+        // Partial bottom row with only 2 discs on the left (cols 0 and 1).
+        raw.Add(new Point(100, 670));
+        raw.Add(new Point(150, 670));
+
+        List<List<Point>> grid = DiscGridDetector.EqualizeGrid(
+            raw,
+            rowTolerance: 20,
+            colTolerance: 20,
+            trimTrailingEmptyBottomRow: true);
+
+        Assert.Equal(4, grid.Count);
+        Assert.Equal(9, grid[0].Count);
+        Assert.Equal(9, grid[1].Count);
+        Assert.Equal(9, grid[2].Count);
+        Assert.Equal(2, grid[3].Count);
+        Assert.Equal(new Point(100, 670), grid[3][0]);
+        Assert.Equal(new Point(150, 670), grid[3][1]);
+    }
+
+    [Fact]
+    public void EqualizeGrid_TrimTrailingEmptyBottomRow_PreservesInteriorGapUpToRightmostDetectedDisc()
+    {
+        var raw = new List<Point>();
+        for (int r = 0; r < 2; r++)
+        {
+            int y = 250 + (r * 140);
+            for (int c = 0; c < 6; c++)
+            {
+                raw.Add(new Point(100 + (c * 50), y));
+            }
+        }
+
+        // Bottom row has col 0 missed, col 2 detected, cols 3..5 empty.
+        raw.Add(new Point(200, 530));
+
+        List<List<Point>> grid = DiscGridDetector.EqualizeGrid(
+            raw,
+            rowTolerance: 20,
+            colTolerance: 20,
+            trimTrailingEmptyBottomRow: true);
+
+        Assert.Equal(3, grid.Count);
+        Assert.Equal(6, grid[0].Count);
+        Assert.Equal(6, grid[1].Count);
+        Assert.Equal(3, grid[2].Count);
+        Assert.Equal(new Point(100, 530), grid[2][0]);
+        Assert.Equal(new Point(150, 530), grid[2][1]);
+        Assert.Equal(new Point(200, 530), grid[2][2]);
+    }
+
+    [Fact]
     public void Win32NativeInputStructSize_MatchesArchitecture()
     {
         int expected = IntPtr.Size == 8 ? 40 : 28;

@@ -556,6 +556,7 @@ public sealed class AutoScanCoordinator
         TrimClippedTopRow(equalizedGrid, gridArea);
 
         int rowCount = equalizedGrid.Count;
+        int fullRowColumnCount = equalizedGrid.Max(row => row.Count);
         int baseScrollRowY = rowCount > 2 && equalizedGrid[rowCount - 2].Count > 0
             ? equalizedGrid[rowCount - 2][0].Y
             : 0;
@@ -582,6 +583,11 @@ public sealed class AutoScanCoordinator
                 }
 
                 List<GridPoint> currentRow = equalizedGrid[currRowNum];
+                if (currentRow.Count > fullRowColumnCount)
+                {
+                    fullRowColumnCount = currentRow.Count;
+                }
+
                 List<ICapturedFrame?> rowFrames;
                 int startCol;
 
@@ -600,21 +606,52 @@ public sealed class AutoScanCoordinator
 
                 bool currentRowIsBottomVisible = isCurrentRowBottomVisibleRow;
                 isCurrentRowBottomVisibleRow = false;
+                bool isBottomVisibleRow = (currRowNum == rowCount - 1 && rowCount != 1) || currentRowIsBottomVisible;
 
                 try
                 {
-                    for (int col = startCol; col < currentRow.Count; col++)
-                    {
-                        await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
-                        if (_softStopRequested)
-                        {
-                            break;
-                        }
+                    bool stoppedEarlyAtEmptySlot =
+                        isBottomVisibleRow &&
+                        rowFrames.Count >= 2 &&
+                        rowFrames[^1] is ICapturedFrame lastPrefetched &&
+                        rowFrames[^2] is ICapturedFrame prevPrefetched &&
+                        string.Equals(lastPrefetched.Hash, prevPrefetched.Hash, StringComparison.Ordinal);
 
-                        ICapturedFrame? frame = await CapturePointAsync(currentRow[col], options, report, hardCt)
-                            .ConfigureAwait(false);
-                        if (frame is not null)
+                    string? lastCapturedHash = rowFrames.Count > 0 ? rowFrames[^1]?.Hash : null;
+
+                    if (!stoppedEarlyAtEmptySlot)
+                    {
+                        for (int col = startCol; col < currentRow.Count; col++)
                         {
+                            await WaitWhilePausedAsync(report, hardCt).ConfigureAwait(false);
+                            if (_softStopRequested)
+                            {
+                                break;
+                            }
+
+                            ICapturedFrame? frame = await CapturePointAsync(currentRow[col], options, report, hardCt)
+                                .ConfigureAwait(false);
+                            if (frame is null)
+                            {
+                                if (isBottomVisibleRow)
+                                {
+                                    stoppedEarlyAtEmptySlot = true;
+                                    break;
+                                }
+
+                                continue;
+                            }
+
+                            if (isBottomVisibleRow &&
+                                lastCapturedHash is not null &&
+                                string.Equals(frame.Hash, lastCapturedHash, StringComparison.Ordinal))
+                            {
+                                frame.Dispose();
+                                stoppedEarlyAtEmptySlot = true;
+                                break;
+                            }
+
+                            lastCapturedHash = frame.Hash;
                             rowFrames.Add(frame);
                         }
                     }
@@ -657,9 +694,17 @@ public sealed class AutoScanCoordinator
 
                             bool trimmedPartialBottomRow =
                                 currentRowIsBottomVisible && rowFrames.Count < originalFrameCount;
+                            bool isShorterPartialBottomRow =
+                                currentRowIsBottomVisible &&
+                                fullRowColumnCount >= 2 &&
+                                currentRow.Count < fullRowColumnCount;
+                            bool isTerminalPartialBottomRow =
+                                trimmedPartialBottomRow ||
+                                isShorterPartialBottomRow ||
+                                (currentRowIsBottomVisible && stoppedEarlyAtEmptySlot);
                             enqueue = true;
-                            increment = trimmedPartialBottomRow;
-                            shouldScroll = !trimmedPartialBottomRow;
+                            increment = isTerminalPartialBottomRow;
+                            shouldScroll = !isTerminalPartialBottomRow;
                         }
                     }
                     else if (currRowNum == rowCount - 1 && rowCount != 1)

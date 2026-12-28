@@ -132,7 +132,8 @@ public static class DiscGridDetector
     public static List<List<Point>> EqualizeGrid(
         IReadOnlyList<Point> rawPoints,
         int rowTolerance,
-        int colTolerance)
+        int colTolerance,
+        bool trimTrailingEmptyBottomRow = false)
     {
         ArgumentNullException.ThrowIfNull(rawPoints);
 
@@ -167,9 +168,9 @@ public static class DiscGridDetector
             colClusters.RemoveAll(c => c.Count < 2);
         }
 
-        List<int> avgRows = rowGroups
-            .Select(g => (int)Math.Round(g.Average(p => p.Y)))
-            .OrderBy(y => y)
+        List<(int AvgY, List<Point> Points)> orderedRows = rowGroups
+            .Select(g => (AvgY: (int)Math.Round(g.Average(p => p.Y)), Points: g))
+            .OrderBy(r => r.AvgY)
             .ToList();
 
         List<int> avgCols = colClusters
@@ -177,19 +178,66 @@ public static class DiscGridDetector
             .OrderBy(x => x)
             .ToList();
 
-        var grid = new List<List<Point>>(avgRows.Count);
-        foreach (int y in avgRows)
+        var grid = new List<List<Point>>(orderedRows.Count);
+        for (int rowIndex = 0; rowIndex < orderedRows.Count; rowIndex++)
         {
-            var row = new List<Point>(avgCols.Count);
-            foreach (int x in avgCols)
+            int y = orderedRows[rowIndex].AvgY;
+            int colLimit = avgCols.Count;
+
+            if (trimTrailingEmptyBottomRow &&
+                rowIndex == orderedRows.Count - 1 &&
+                orderedRows.Count >= 2 &&
+                avgCols.Count >= 2)
             {
-                row.Add(new Point(x, y));
+                int rightmostDetectedCol = FindRightmostDetectedColumnIndex(
+                    orderedRows[rowIndex].Points,
+                    avgCols,
+                    effectiveColTolerance);
+                if (rightmostDetectedCol >= 0)
+                {
+                    colLimit = rightmostDetectedCol + 1;
+                }
+            }
+
+            var row = new List<Point>(colLimit);
+            for (int colIndex = 0; colIndex < colLimit; colIndex++)
+            {
+                row.Add(new Point(avgCols[colIndex], y));
             }
 
             grid.Add(row);
         }
 
         return grid;
+    }
+
+    private static int FindRightmostDetectedColumnIndex(
+        IReadOnlyList<Point> rowPoints,
+        IReadOnlyList<int> avgCols,
+        int colTolerance)
+    {
+        int rightmost = -1;
+        foreach (Point pt in rowPoints)
+        {
+            int bestCol = -1;
+            int bestDistance = int.MaxValue;
+            for (int c = 0; c < avgCols.Count; c++)
+            {
+                int distance = Math.Abs(pt.X - avgCols[c]);
+                if (distance <= colTolerance && distance < bestDistance)
+                {
+                    bestDistance = distance;
+                    bestCol = c;
+                }
+            }
+
+            if (bestCol > rightmost)
+            {
+                rightmost = bestCol;
+            }
+        }
+
+        return rightmost;
     }
 
     private static void AddPointToRowGroup(List<List<Point>> rowGroups, Point pt, int tolerance)

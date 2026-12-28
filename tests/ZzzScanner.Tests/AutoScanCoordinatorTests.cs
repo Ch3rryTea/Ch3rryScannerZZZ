@@ -1097,13 +1097,101 @@ public sealed class AutoScanCoordinatorTests
         Assert.Equal(2, adapter.ScrollNotchesHistory.Count);
         Assert.All(adapter.ScrollNotchesHistory, notches => Assert.True(notches < 0));
 
-        GridPoint[] expectedRow3 = Enumerable.Range(0, 9).Select(c => new GridPoint(100 + (c * 50), 400)).ToArray();
+        // Stops early on the first empty slot (col 3) instead of clicking through cols 4..8.
+        GridPoint[] expectedRow3 = Enumerable.Range(0, 4).Select(c => new GridPoint(100 + (c * 50), 400)).ToArray();
         GridPoint[] lastRowClicks = clickLog
             .Where(e => e.Point.Y == 400)
             .Select(e => e.Point)
             .ToArray();
         Assert.Equal(expectedRow3, lastRowClicks);
 
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_TrimmedPartialBottomRowLandingOnScrollAnchor_ScansOnlyOccupiedSlotsAndStopsWithoutExtraScroll()
+    {
+        var initialGrid = new Dictionary<GridPoint, string>();
+        for (int r = 0; r < 4; r++)
+        {
+            for (int c = 0; c < 9; c++)
+            {
+                initialGrid[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{r}C{c}";
+            }
+        }
+
+        // After 1 scroll down, bottom-most row (Y=300) is trimmed by grid detection to only its 2 real discs.
+        var scrolledGrid = new Dictionary<GridPoint, string>();
+        for (int r = 0; r < 2; r++)
+        {
+            for (int c = 0; c < 9; c++)
+            {
+                scrolledGrid[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{r + 2}C{c}";
+            }
+        }
+
+        scrolledGrid[new GridPoint(100, 300)] = "R4C0";
+        scrolledGrid[new GridPoint(150, 300)] = "R4C1";
+
+        var adapter = new FakeAutoScanAdapter(rowsPerScroll: [initialGrid, scrolledGrid]);
+        var clickLog = new List<GridPoint>();
+        adapter.OnBeforeClick = pt => clickLog.Add(pt);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(0, result.FailedCount);
+        // 3 full rows (27) + 2 discs on the trimmed partial bottom row = 29 discs.
+        Assert.Equal(29, result.CapturedCount);
+        Assert.Equal(29, result.Discs.Count);
+        // Must stop immediately after the trimmed partial bottom row without attempting another scroll.
+        Assert.Single(adapter.ScrollNotchesHistory);
+        // Only the 2 real discs on the partial bottom row were clicked (after the 1 scroll).
+        GridPoint[] bottomRowClicksAfterScroll = clickLog.Skip(27).ToArray();
+        Assert.Equal([new GridPoint(100, 300), new GridPoint(150, 300)], bottomRowClicksAfterScroll);
+        Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
+    }
+
+    [Fact]
+    public async Task RunAsync_EmptySlotReturningNullOnBottomRow_StopsEarlyWithoutFailedScans()
+    {
+        var grid = new Dictionary<GridPoint, string>();
+        for (int r = 0; r < 2; r++)
+        {
+            for (int c = 0; c < 6; c++)
+            {
+                grid[new GridPoint(100 + (c * 50), 100 + (r * 100))] = $"R{r}C{c}";
+            }
+        }
+
+        var adapter = new FakeAutoScanAdapter(rowsPerScroll: [grid])
+        {
+            ReturnNullForPoint = new GridPoint(200, 200), // col 2 on bottom row returns null (empty space)
+        };
+
+        var clickLog = new List<GridPoint>();
+        adapter.OnBeforeClick = pt => clickLog.Add(pt);
+
+        var factory = new FakeWorkerFactory();
+        var coordinator = new AutoScanCoordinator(adapter, factory);
+
+        AutoScanResult result = await coordinator.RunAsync(FastOptions);
+
+        Assert.False(result.WasHardCancelled);
+        Assert.False(result.WasSoftCancelled);
+        Assert.Equal(0, result.FailedCount);
+        // Row 0 (6 discs) + Row 1 cols 0..1 (2 discs) = 8 discs.
+        Assert.Equal(8, result.CapturedCount);
+        Assert.Equal(8, result.Discs.Count);
+        // Bottom row stops immediately upon hitting the null empty slot at col 2 (never clicks cols 3..5).
+        GridPoint[] bottomRowClicks = clickLog.Where(p => p.Y == 200).ToArray();
+        Assert.Equal(
+            [new GridPoint(100, 200), new GridPoint(150, 200), new GridPoint(200, 200)],
+            bottomRowClicks);
         Assert.All(adapter.CreatedFrames, f => Assert.True(f.IsDisposed));
     }
 

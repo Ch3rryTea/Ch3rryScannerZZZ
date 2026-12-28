@@ -13,6 +13,7 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
+        Application.SetDefaultFont(new Font("Segoe UI", 9f, FontStyle.Regular));
 
         string baseDir = AppContext.BaseDirectory;
         string assetsDir = Path.Combine(baseDir, "assets");
