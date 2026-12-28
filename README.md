@@ -18,7 +18,7 @@
 ## Features
 
 - **Fast Local OCR** — Reads Drive Disc sets, slots, levels, rarities, main stats, and substats (including `+N` roll counts) locally using Tesseract OCR, fuzzy catalog matching, and strict validation.
-- **Guided Auto-Scan & Live Controls** — **Prepare Auto Scan** previews and verifies a test disc before unlocking **Start Auto Scan**; pause at any time with **Esc**, resume or stop immediately, and get an audio chime and summary dialog when scanning finishes.
+- **Guided Auto-Scan** — **Prepare Auto Scan** previews and verifies a test disc before unlocking **Start Auto Scan**, with pause/resume, immediate stop, and an audio chime and summary dialog when scanning finishes.
 - **Manual Single-Disc Capture** — Use **Add Disc** to scan and store individual Drive Discs one at a time.
 - **Direct ZOD JSON Export** — Writes all stored discs directly to `Scan_Results/export*.ZOD.json`.
 
@@ -29,12 +29,12 @@
 
 ## How to Use
 
-1. **Download, Extract & Launch as Administrator** — Download the latest `Ch3rryScanner-v*-win-x64.zip` from **[GitHub Releases](https://github.com/Ch3rryTea/Ch3rryScannerZZZ/releases/latest)** and extract it to a folder of your choice. Right-click **`Ch3rryScanner.exe`** and select **Run as administrator** (required for game window capture, the global `Esc` pause hotkey, and simulated mouse input).
+1. **Download, Extract & Launch as Administrator** — Download the latest `Ch3rryScanner-v*-win-x64.zip` from **[GitHub Releases](https://github.com/Ch3rryTea/Ch3rryScannerZZZ/releases/latest)** and extract it to a folder of your choice. Right-click **`Ch3rryScanner.exe`** and select **Run as administrator** (required for game window capture and simulated mouse input).
    > **Note (Windows SmartScreen):** Because `Ch3rryScanner.exe` is unsigned, Windows may display *"Windows protected your PC"* on first launch. Click **More info → Run anyway** (or build from source below).
 2. **Open Disc Storage in ZZZ** — Launch **Zenless Zone Zero** *(1080p Windowed recommended)*, open **Storage → Drive Discs**, and scroll to the top of your disc list.
 3. **Prepare Auto Scan** — Click **Prepare Auto Scan** and verify the cropped card preview, parsed log output, and green **`Auto-Scan: Ready`** status. *(This calibration read is not added to your stored disc list.)*
 4. **Start Auto Scan** — Click **Start Auto Scan** to scan and scroll through your discs automatically.
-   > **Warning:** **Do not move the mouse or touch the keyboard while Auto-Scan is running.** Press **Esc** at any time to pause, then click **Resume** to continue or **Stop Now** to cancel immediately.
+   > **Warning:** **Do not move the mouse or touch the keyboard while Auto-Scan is running.** Press **Esc** to pause, then click **Resume** to continue or **Stop Now** to cancel immediately.
 5. **Or Add Discs Manually** — Click **Add Disc** to capture and store individual Drive Discs one at a time.
 6. **Export ZOD JSON** — Click **Export ZOD JSON** to save your scanned discs to `Scan_Results/export*.ZOD.json`.
 
@@ -42,7 +42,7 @@
 
 ## Troubleshooting
 
-- **Elevation (`Admin: Required`) & Windows Smart App Control:** If clicks or `Esc` pause do not register while Zenless Zone Zero is focused, restart Ch3rryScanner as Administrator. **Windows Smart App Control** may also block `ZzzScanner.Vision.dll` because it is not digitally signed—restarting Ch3rryScanner as Administrator resolves this as well.
+- **Not Running as Administrator (`Admin: Required`):** Almost all issues—including clicks not registering while Zenless Zone Zero is focused and **Windows Smart App Control** blocking unsigned `ZzzScanner.Vision.dll`—happen when Ch3rryScanner is launched without elevation. Restart Ch3rryScanner as Administrator to fix them.
 - **Auto-Scan preparation fails (`[ERROR] Prepare Auto Scan failed: No valid Drive Disc card column streak was detected.`):** This can happen even when debug images and logs successfully capture the Drive Discs. Change the *Zenless Zone Zero* display settings to **1080p Windowed** mode, then run **Prepare Auto Scan** again.
 - **Starting at the very bottom of the inventory:** Starting Auto-Scan while scrolled all the way to the bottom of the Drive Disc list can cause unexpected upward scrolling (ZZZ snaps a slightly clipped top row into view on the first click). Start from the top or middle of the list, or scroll up slightly before clicking **Start Auto Scan**.
 - **Window moved or resized during scan:** Auto-Scan stops safely if the ZZZ window is moved, resized, or closed mid-scan. Re-run **Prepare Auto Scan** before starting again.
