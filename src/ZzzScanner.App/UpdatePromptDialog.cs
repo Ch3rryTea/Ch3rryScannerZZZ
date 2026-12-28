@@ -17,7 +17,7 @@ public sealed class UpdatePromptDialog : Form
     private static readonly Color StructuralHairline = Color.FromArgb(216, 220, 224);
     private static readonly Color ActiveBorder = Color.FromArgb(184, 191, 199);
     private static readonly Color PrimaryCobalt = Color.FromArgb(0, 80, 179);
-    private static readonly Color PrimaryCobaltText = Color.FromArgb(0, 61, 138);
+    private static readonly Color PrimaryCobaltHover = Color.FromArgb(0, 61, 138);
     private static readonly Color PrimaryCobaltDown = Color.FromArgb(0, 46, 107);
     private static readonly Color TerminalCharcoal = Color.FromArgb(24, 26, 28);
     private static readonly Color TerminalCharcoalHover = Color.FromArgb(46, 50, 54);
@@ -56,6 +56,7 @@ public sealed class UpdatePromptDialog : Form
         _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
         _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
 
+        AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = _bodyFont;
         Text = "Ch3rryScanner — Updates Available";
@@ -78,7 +79,7 @@ public sealed class UpdatePromptDialog : Form
             Margin = Padding.Empty,
             BackColor = CanvasPrimary,
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 548));
+        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(548)));
 
         if (_programUpdate is not null)
         {
@@ -146,14 +147,14 @@ public sealed class UpdatePromptDialog : Form
         };
         section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         section.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        section.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
+        section.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(112)));
         section.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var header = new Label
         {
             Text = $"SCANNER UPDATE · {info.TagName.ToUpperInvariant()}",
             Font = _sectionHeaderFont,
-            ForeColor = PrimaryCobaltText,
+            ForeColor = PrimaryCobaltHover,
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 8),
         };
@@ -192,7 +193,7 @@ public sealed class UpdatePromptDialog : Form
         notesInner.Controls.Add(notesBox);
         notesBorder.Controls.Add(notesInner);
 
-        var openBtn = CreatePrimaryButton("Open Release Page", PrimaryCobalt, PrimaryCobaltText, PrimaryCobaltDown, 168);
+        var openBtn = CreatePrimaryButton("Open Release Page", PrimaryCobalt, PrimaryCobaltHover, PrimaryCobaltDown, 168);
         openBtn.Click += (_, _) =>
         {
             _openReleasePage = true;
@@ -232,7 +233,7 @@ public sealed class UpdatePromptDialog : Form
         {
             Text = $"GAME DATA UPDATE · V{info.DataVersion}",
             Font = _sectionHeaderFont,
-            ForeColor = PrimaryCobaltText,
+            ForeColor = PrimaryCobaltHover,
             AutoSize = true,
             Margin = new Padding(0, 0, 0, 8),
         };
@@ -288,8 +289,10 @@ public sealed class UpdatePromptDialog : Form
         var button = new Button
         {
             Text = text,
-            Width = width,
-            Height = 32,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(LogicalToDeviceUnits(width), LogicalToDeviceUnits(32)),
+            Padding = new Padding(LogicalToDeviceUnits(12), 0, LogicalToDeviceUnits(12), 0),
             FlatStyle = FlatStyle.Flat,
             BackColor = fill,
             ForeColor = CanvasPrimary,
@@ -308,8 +311,10 @@ public sealed class UpdatePromptDialog : Form
         var button = new Button
         {
             Text = text,
-            Width = width,
-            Height = 32,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(LogicalToDeviceUnits(width), LogicalToDeviceUnits(32)),
+            Padding = new Padding(LogicalToDeviceUnits(12), 0, LogicalToDeviceUnits(12), 0),
             FlatStyle = FlatStyle.Flat,
             BackColor = CanvasPrimary,
             ForeColor = InkBody,

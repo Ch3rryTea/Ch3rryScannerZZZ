@@ -182,6 +182,7 @@ public sealed class MainForm : Form
         _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
         _monoSmallFont = new Font("Consolas", 8.5f, FontStyle.Regular);
 
+        AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
         Font = _baseFont;
         BackColor = CanvasPrimary;
@@ -534,7 +535,9 @@ public sealed class MainForm : Form
         var banner = new Panel
         {
             Dock = DockStyle.Top,
-            Height = 32,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
+            MinimumSize = new Size(0, 32),
             BackColor = AdminBannerBg,
             Margin = Padding.Empty,
             Padding = Padding.Empty,
@@ -559,9 +562,11 @@ public sealed class MainForm : Form
         var textFlow = new FlowLayoutPanel
         {
             Dock = DockStyle.Fill,
+            AutoSize = true,
+            AutoSizeMode = AutoSizeMode.GrowAndShrink,
             FlowDirection = FlowDirection.LeftToRight,
-            WrapContents = false,
-            Padding = new Padding(12, 6, 12, 0),
+            WrapContents = true,
+            Padding = new Padding(12, 6, 12, 6),
             Margin = Padding.Empty,
             BackColor = AdminBannerBg,
         };
@@ -1320,7 +1325,6 @@ public sealed class MainForm : Form
             }
             else
             {
-                TrySaveSettings();
                 try
                 {
                     using var browser = Process.Start(new ProcessStartInfo(outcome.ReleasePageUri.AbsoluteUri)
