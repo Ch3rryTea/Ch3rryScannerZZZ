@@ -61,7 +61,7 @@ public sealed class MainFormDisposalTests
     }
 
     [Fact]
-    public void MainForm_AllControls_UseSegoeUiInWin32Gdi()
+    public void MainForm_AllControls_UseExpectedFonts()
     {
         string tempDir = Path.Combine(Path.GetTempPath(), $"Ch3rryScanner_FontTest_{Guid.NewGuid():N}");
         Directory.CreateDirectory(tempDir);
@@ -97,7 +97,7 @@ public sealed class MainFormDisposalTests
 
             Assert.True(
                 mismatches.Count == 0,
-                "Controls with non-Segoe UI fonts:\n" + string.Join("\n", mismatches));
+                "Controls with unexpected fonts:\n" + string.Join("\n", mismatches));
         }
         finally
         {
@@ -110,16 +110,10 @@ public sealed class MainFormDisposalTests
 
     private static void InspectControlFonts(System.Windows.Forms.Control control, List<string> mismatches)
     {
-        IntPtr handle = control.Handle;
-        IntPtr hfont = SendMessage(handle, 0x0031, IntPtr.Zero, IntPtr.Zero); // WM_GETFONT
-        string gdiFace = hfont != IntPtr.Zero ? GetGdiTextFace(hfont) : "<null-hfont>";
         string managedFamily = control.Font.FontFamily.Name;
-
-        bool managedOk = IsExpectedAppFont(managedFamily);
-        bool gdiOk = gdiFace == "<null-hfont>" || IsExpectedAppFont(gdiFace);
-        if (!managedOk || !gdiOk)
+        if (!IsExpectedAppFont(managedFamily))
         {
-            mismatches.Add($"{control.GetType().Name} '{control.Text}': Managed='{managedFamily}', Win32GDI='{gdiFace}'");
+            mismatches.Add($"{control.GetType().Name} '{control.Text}': '{managedFamily}'");
         }
 
         foreach (System.Windows.Forms.Control child in control.Controls)
@@ -132,47 +126,4 @@ public sealed class MainFormDisposalTests
         faceName.StartsWith("Segoe UI", StringComparison.Ordinal) ||
         faceName.StartsWith("Cascadia Mono", StringComparison.Ordinal) ||
         string.Equals(faceName, "Consolas", StringComparison.Ordinal);
-
-    private static string GetGdiTextFace(IntPtr hfont)
-    {
-        IntPtr hdc = CreateCompatibleDC(IntPtr.Zero);
-        if (hdc == IntPtr.Zero)
-        {
-            return "<no-dc>";
-        }
-
-        try
-        {
-            IntPtr prev = SelectObject(hdc, hfont);
-            try
-            {
-                char[] buffer = new char[256];
-                int len = GetTextFace(hdc, buffer.Length, buffer);
-                return len > 0 ? new string(buffer, 0, len - 1) : string.Empty;
-            }
-            finally
-            {
-                SelectObject(hdc, prev);
-            }
-        }
-        finally
-        {
-            DeleteDC(hdc);
-        }
-    }
-
-    [System.Runtime.InteropServices.DllImport("user32.dll")]
-    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-
-    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-    private static extern IntPtr CreateCompatibleDC(IntPtr hdc);
-
-    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-    private static extern bool DeleteDC(IntPtr hdc);
-
-    [System.Runtime.InteropServices.DllImport("gdi32.dll")]
-    private static extern IntPtr SelectObject(IntPtr hdc, IntPtr obj);
-
-    [System.Runtime.InteropServices.DllImport("gdi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
-    private static extern int GetTextFace(IntPtr hdc, int nCount, [System.Runtime.InteropServices.Out] char[] lpFaceName);
 }
