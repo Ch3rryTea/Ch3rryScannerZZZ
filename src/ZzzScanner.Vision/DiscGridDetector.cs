@@ -212,8 +212,8 @@ public static class DiscGridDetector
     }
 
     private static int FindRightmostDetectedColumnIndex(
-        IReadOnlyList<Point> rowPoints,
-        IReadOnlyList<int> avgCols,
+        List<Point> rowPoints,
+        List<int> avgCols,
         int colTolerance)
     {
         int rightmost = -1;
