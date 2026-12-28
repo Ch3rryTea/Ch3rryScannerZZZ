@@ -13,7 +13,7 @@ internal static class Program
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.SetDefaultFont(new Font("Segoe UI", 9f, FontStyle.Regular));
+        Application.SetDefaultFont(UiFonts.CreateUiRegular(9f));
 
         string baseDir = AppContext.BaseDirectory;
         string assetsDir = Path.Combine(baseDir, "assets");
@@ -109,7 +109,7 @@ internal static class Program
     private static string GetAppVersion()
     {
         Version? version = Assembly.GetExecutingAssembly().GetName().Version;
-        return version is not null ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}" : "1.1.0";
+        return version is not null ? $"{version.Major}.{version.Minor}.{Math.Max(0, version.Build)}" : "1.1.1";
     }
 
     private static void ShowStartupError(string heading, string details) =>

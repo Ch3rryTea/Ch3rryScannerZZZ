@@ -175,17 +175,17 @@ public sealed class MainForm : Form
         _resultsDirectory = resultsDirectory;
         _debugImagesDirectory = debugImagesDirectory;
 
-        _baseFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _sectionFont = new Font("Segoe UI", 8f, FontStyle.Bold);
-        _counterFont = new Font("Segoe UI", 13f, FontStyle.Bold);
-        _privilegeFont = new Font("Segoe UI", 13f, FontStyle.Bold);
-        _buttonBoldFont = new Font("Segoe UI", 9.5f, FontStyle.Bold);
-        _buttonCompactBoldFont = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _statusBoldFont = new Font("Segoe UI", 9f, FontStyle.Bold);
-        _statusRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _monoFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _monoSmallFont = new Font("Segoe UI", 8.5f, FontStyle.Regular);
+        _baseFont = UiFonts.CreateUiRegular(9f);
+        _sectionFont = UiFonts.CreateMonoRegular(8f);
+        _counterFont = UiFonts.CreateUiBold(13f);
+        _privilegeFont = UiFonts.CreateUiBold(13f);
+        _buttonBoldFont = UiFonts.CreateUiSemibold(9.5f);
+        _buttonCompactBoldFont = UiFonts.CreateUiSemibold(9f);
+        _buttonRegularFont = UiFonts.CreateUiRegular(9f);
+        _statusBoldFont = UiFonts.CreateUiSemibold(9f);
+        _statusRegularFont = UiFonts.CreateUiRegular(9f);
+        _monoFont = UiFonts.CreateMonoRegular(9f);
+        _monoSmallFont = UiFonts.CreateMonoRegular(8.5f);
 
         AutoScaleDimensions = new SizeF(96f, 96f);
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -914,6 +914,7 @@ public sealed class MainForm : Form
     {
         Text = text,
         AutoSize = true,
+        UseMnemonic = false,
         Font = _sectionFont,
         ForeColor = InkMuted,
         Margin = new Padding(0, 0, 0, bottomMargin),
