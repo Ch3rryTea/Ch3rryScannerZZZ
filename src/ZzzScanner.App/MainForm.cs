@@ -171,13 +171,13 @@ public sealed class MainForm : Form
         _debugImagesDirectory = debugImagesDirectory;
 
         _baseFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _sectionFont = new Font("Segoe UI Semibold", 8f, FontStyle.Bold);
+        _sectionFont = new Font("Segoe UI Semibold", 8f, FontStyle.Regular);
         _counterFont = new Font("Segoe UI", 22f, FontStyle.Bold);
         _privilegeFont = new Font("Segoe UI", 13f, FontStyle.Bold);
-        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
-        _buttonCompactBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
+        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular);
+        _buttonCompactBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
         _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _statusBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Bold);
+        _statusBoldFont = new Font("Segoe UI Semibold", 9f, FontStyle.Regular);
         _statusRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
         _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
         _monoSmallFont = new Font("Consolas", 8.5f, FontStyle.Regular);
@@ -195,7 +195,7 @@ public sealed class MainForm : Form
         }
 
         ClientSize = new Size(960, 640);
-        MinimumSize = new Size(860, 600);
+        MinimumSize = new Size(860, 660);
         StartPosition = FormStartPosition.CenterScreen;
 
         bool isAdmin = GameWindowTracker.IsAdministrator();
@@ -1278,6 +1278,15 @@ public sealed class MainForm : Form
                     HandleUpdatePromptOutcome(prompt.Outcome);
                 }
             }
+            else if (result.Warnings.Count > 0)
+            {
+                MessageBox.Show(
+                    this,
+                    "The update check could not complete. See the Activity Log for details.",
+                    "Ch3rryScanner — Update Checker",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+            }
             else
             {
                 MessageBox.Show(
@@ -2087,7 +2096,7 @@ public sealed class MainForm : Form
         _prepareAutoButton.Enabled = !isBusy;
         _startAutoButton.Enabled = !isBusy && _isAutoScanPrepared && _savedScreenDiscArea != Rectangle.Empty;
         _addDiscButton.Enabled = !isBusy;
-        _checkUpdatesButton.Enabled = !isBusy;
+        _checkUpdatesButton.Enabled = !isBusy && _activeUpdateCheckTask is not { IsCompleted: false };
         _resetSettingsButton.Enabled = !isBusy;
 
         bool hasStored = !isBusy && _scannedDiscs.Count > 0;
@@ -2101,7 +2110,7 @@ public sealed class MainForm : Form
         _prepareAutoButton.Enabled = !isActive;
         _startAutoButton.Enabled = !isActive && _isAutoScanPrepared && _savedScreenDiscArea != Rectangle.Empty;
         _addDiscButton.Enabled = !isActive;
-        _checkUpdatesButton.Enabled = !isActive;
+        _checkUpdatesButton.Enabled = !isActive && _activeUpdateCheckTask is not { IsCompleted: false };
         _resetSettingsButton.Enabled = !isActive;
 
         bool hasStored = !isActive && _scannedDiscs.Count > 0;

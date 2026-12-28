@@ -51,8 +51,8 @@ public sealed class UpdatePromptDialog : Form
         _dataHandled = dataUpdate is null;
 
         _bodyFont = new Font("Segoe UI", 9f, FontStyle.Regular);
-        _sectionHeaderFont = new Font("Segoe UI Semibold", 8f, FontStyle.Bold);
-        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Bold);
+        _sectionHeaderFont = new Font("Segoe UI Semibold", 8f, FontStyle.Regular);
+        _buttonBoldFont = new Font("Segoe UI Semibold", 9.5f, FontStyle.Regular);
         _buttonRegularFont = new Font("Segoe UI", 9f, FontStyle.Regular);
         _monoFont = new Font("Consolas", 9f, FontStyle.Regular);
 
@@ -79,7 +79,7 @@ public sealed class UpdatePromptDialog : Form
             Margin = Padding.Empty,
             BackColor = CanvasPrimary,
         };
-        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, LogicalToDeviceUnits(548)));
+        rootLayout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 548));
 
         if (_programUpdate is not null)
         {
@@ -147,7 +147,7 @@ public sealed class UpdatePromptDialog : Form
         };
         section.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         section.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        section.RowStyles.Add(new RowStyle(SizeType.Absolute, LogicalToDeviceUnits(112)));
+        section.RowStyles.Add(new RowStyle(SizeType.Absolute, 112));
         section.RowStyles.Add(new RowStyle(SizeType.AutoSize));
 
         var header = new Label
@@ -291,8 +291,8 @@ public sealed class UpdatePromptDialog : Form
             Text = text,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            MinimumSize = new Size(LogicalToDeviceUnits(width), LogicalToDeviceUnits(32)),
-            Padding = new Padding(LogicalToDeviceUnits(12), 0, LogicalToDeviceUnits(12), 0),
+            MinimumSize = new Size(width, 32),
+            Padding = new Padding(12, 0, 12, 0),
             FlatStyle = FlatStyle.Flat,
             BackColor = fill,
             ForeColor = CanvasPrimary,
@@ -313,8 +313,8 @@ public sealed class UpdatePromptDialog : Form
             Text = text,
             AutoSize = true,
             AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            MinimumSize = new Size(LogicalToDeviceUnits(width), LogicalToDeviceUnits(32)),
-            Padding = new Padding(LogicalToDeviceUnits(12), 0, LogicalToDeviceUnits(12), 0),
+            MinimumSize = new Size(width, 32),
+            Padding = new Padding(12, 0, 12, 0),
             FlatStyle = FlatStyle.Flat,
             BackColor = CanvasPrimary,
             ForeColor = InkBody,
